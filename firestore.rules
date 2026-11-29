@@ -1124,13 +1124,28 @@ service cloud.firestore {
         allow get, list: if signedIn() && canRead(feedDoc());
         allow create, update: if signedIn()
           && feedDoc().ownerUid == uid()
-          && request.resource.data.keys().hasOnly(["at", "inning", "half", "batter", "jersey", "kind", "text", "runs", "detail", "batting", "ourScore", "theirScore", "outs", "spotX", "spotY", "ballType", "moves", "updatedAt"])
+          && request.resource.data.keys().hasOnly(["at", "inning", "half", "batter", "jersey", "kind", "text", "runs", "detail", "batting", "ourScore", "theirScore", "outs", "spotX", "spotY", "ballType", "moves", "zone", "hand", "result", "balls", "strikes", "atBat", "updatedAt"])
           // The card's result lines: a short list of words, no more.
           && (!request.resource.data.keys().hasAny(["detail"])
               || (request.resource.data.detail is list && request.resource.data.detail.size() <= 3))
           // The play animation's runner moves: a short list, no more.
           && (!request.resource.data.keys().hasAny(["moves"])
-              || (request.resource.data.moves is list && request.resource.data.moves.size() <= 4));
+              || (request.resource.data.moves is list && request.resource.data.moves.size() <= 4))
+          // Pitch Replay (2026-11-27): where the pitch went (one of the 17
+          // grid spots), batter hand, the recorded result, the count before
+          // it, its at-bat. Never the call, codes, key or estimate.
+          && (!request.resource.data.keys().hasAny(["zone"])
+              || request.resource.data.zone in ["buo", "bu", "bui", "suo", "su", "sui", "bo", "so", "sm", "si", "bi", "sdo", "sd", "sdi", "bdo", "bd", "bdi"])
+          && (!request.resource.data.keys().hasAny(["hand"])
+              || request.resource.data.hand in ["R", "L"])
+          && (!request.resource.data.keys().hasAny(["result"])
+              || request.resource.data.result in ["ball", "calledStrike", "swingMiss", "foul", "inPlay", "bunt", "foulBunt"])
+          && (!request.resource.data.keys().hasAny(["balls"])
+              || (request.resource.data.balls is int && request.resource.data.balls >= 0 && request.resource.data.balls <= 3))
+          && (!request.resource.data.keys().hasAny(["strikes"])
+              || (request.resource.data.strikes is int && request.resource.data.strikes >= 0 && request.resource.data.strikes <= 2))
+          && (!request.resource.data.keys().hasAny(["atBat"])
+              || (request.resource.data.atBat is string && request.resource.data.atBat.size() <= 64));
         allow delete: if signedIn() && feedDoc().ownerUid == uid();
       }
 

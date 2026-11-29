@@ -138,7 +138,8 @@ final class TrackGameEstimateUITests: XCTestCase {
         skip.tap()
         let ball = app.buttons["Ball"].firstMatch
         XCTAssertTrue(ball.waitForExistence(timeout: 5))
-        ball.tap()
+        // A Ball spot starts with Ball on (2026-11-28).
+        if !ball.isSelected { ball.tap() }
         app.buttons["result.save"].tap()
         if app.buttons["Save"].waitForExistence(timeout: 3) { app.buttons["Save"].tap() }
 
@@ -151,8 +152,11 @@ final class TrackGameEstimateUITests: XCTestCase {
     }
 
     func testSkipHasResetsTint() throws {
-        app.buttons["Catcher"].tap()
-        app.buttons["Ball Up"].firstMatch.tap()
+        // Track Game: a Catcher call has no estimate panel since 2026-11-28.
+        switchToTrackGame()
+        let zone = app.buttons["Ball Up"].firstMatch
+        reveal(zone, up: false)
+        zone.tap()
         let reset = app.buttons["Reset"], skip = app.buttons["Skip"], done = app.buttons["Done"]
         XCTAssertTrue(skip.waitForExistence(timeout: 8))
         let shot = XCUIScreen.main.screenshot().image

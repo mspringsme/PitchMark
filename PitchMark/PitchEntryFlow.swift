@@ -60,16 +60,13 @@ extension PitchEntryFlow {
     }
 
     /// Whether the "Estimate pitch type and called location?" panel shows
-    /// after where the pitch went is known: every Track Game pitch, and a
-    /// Catcher call in Call Pitches.
-    static func showsEstimate(mode: TrackingMode, callPitch: String) -> Bool {
-        mode == .scout || callPitch.trimmingCharacters(in: .whitespacesAndNewlines) == "Catcher"
-    }
-
-    /// Done needs a called spot for the catcher's estimate; in Track Game a
-    /// pitch type alone is an answer.
-    static func estimateCanFinish(mode: TrackingMode, draftLocation: String?) -> Bool {
-        mode == .scout || draftLocation != nil
+    /// after where the pitch went is known: every Track Game pitch, never in
+    /// Call Pitches. A Catcher call used to ask where the catcher meant the
+    /// pitch to go - removed 2026-11-28 (user's call: that guess is
+    /// subjective, not a fact). A Catcher call's one zone tap is where the
+    /// pitch went, and the result sheet opens straight away.
+    static func showsEstimate(mode: TrackingMode) -> Bool {
+        mode == .scout
     }
 
     /// A chip tap: tapping the selected chip again deselects it ("" - Catcher

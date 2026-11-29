@@ -57,9 +57,12 @@ final class WildPitchUITests: XCTestCase {
         tapWhenHittable(app.buttons["Ball Up"].firstMatch)
         XCTAssertTrue(app.buttons["Save Result"].waitForExistence(timeout: 8), "result sheet")
 
-        // Ball + Wild Pitch: the runners-only diamond.
+        // Ball + Wild Pitch: the runners-only diamond. A Ball spot starts
+        // with Ball on (2026-11-28); tapping it again would turn it off.
         let sheet = app.scrollViews["result.scroll"]
-        tapWhenHittable(app.buttons["Ball"].firstMatch, in: sheet)
+        let ball = app.buttons["Ball"].firstMatch
+        XCTAssertTrue(ball.waitForExistence(timeout: 5))
+        if !ball.isSelected { tapWhenHittable(ball, in: sheet) }
         tapWhenHittable(app.buttons["Wild Pitch"].firstMatch, in: sheet)
         let token = app.buttons["Runner R"]
         tapWhenHittable(token, in: sheet)

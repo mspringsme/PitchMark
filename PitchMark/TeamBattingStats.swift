@@ -11,6 +11,7 @@
 //  line is only what they did for this team.
 //
 
+import FirebaseAuth
 import SwiftUI
 
 enum TeamBatting {
@@ -45,6 +46,38 @@ enum TeamBatting {
     static func runnerEvents(_ events: [RunnerEvent], games: [Game]) -> [RunnerEvent] {
         let gameIds = Set(games.compactMap(\.id))
         return events.filter { $0.gameId.map(gameIds.contains) ?? false }
+    }
+
+    /// The team running on a base-running play (2026-11-28): whoever was
+    /// batting on that game's latest pitch at or before it, else its first
+    /// pitch after. nil when no pitch of the game says.
+    static func battingTeamId(of runner: RunnerEvent, pitches: [PitchEvent],
+                              gamesById: [String: Game]) -> String? {
+        guard let gameId = runner.gameId else { return nil }
+        let game = pitches
+            .filter { $0.gameId == gameId && $0.fieldingTeamId != nil }
+            .sorted { $0.timestamp < $1.timestamp }
+        let pitch = game.last(where: { $0.timestamp <= runner.timestamp }) ?? game.first
+        return pitch.flatMap { battingTeamId(of: $0, gamesById: gamesById) }
+    }
+
+    /// `teamId`'s base-running plays in `games` (2026-11-28) - every runner,
+    /// jersey-only ones too, so the Team row's SB/CS are the team's. Was
+    /// read only from linked players' /hitters copies, which missed every
+    /// unlinked runner and any player whose record another coach owns. A
+    /// game with no fielding team on its pitches falls back to the roster.
+    static func teamRunnerEvents(_ events: [RunnerEvent], teamId: String, games: [Game],
+                                 pitches: [PitchEvent], rosterHitterIds: Set<String>) -> [RunnerEvent] {
+        let gamesById = Dictionary(games.compactMap { game in game.id.map { ($0, game) } },
+                                   uniquingKeysWith: { first, _ in first })
+        var seen = Set<String>()
+        return runnerEvents(events, games: games).filter { event in
+            guard seen.insert(event.id).inserted else { return false }
+            if let batting = battingTeamId(of: event, pitches: pitches, gamesById: gamesById) {
+                return batting == teamId
+            }
+            return event.hitterId.map(rosterHitterIds.contains) ?? false
+        }
     }
 
     /// One player's line for this team: their pitches, their running in
@@ -191,7 +224,9 @@ struct TeamBattingStatsView: View {
     }
 
     private var teamRunnerEvents: [RunnerEvent] {
-        TeamBatting.runnerEvents(runnerEvents, games: teamGames)
+        guard let teamId = team.id else { return [] }
+        return TeamBatting.teamRunnerEvents(runnerEvents, teamId: teamId, games: teamGames,
+                                            pitches: events, rosterHitterIds: rosterHitterIds)
     }
 
     private struct PlayerRow {
@@ -279,11 +314,20 @@ struct TeamBattingStatsView: View {
             events = loaded
             group.leave()
         }
+        // Running from the team's games (every runner) plus the linked
+        // players' own copies; duplicates are dropped by id.
+        var running: [RunnerEvent] = []
         group.enter()
-        RunnerEventStore.loadForHitters(Array(rosterHitterIds)) { loaded in
-            runnerEvents = loaded
+        RunnerEventStore.loadForGames(ownerUid: authManager.user?.uid, gameIds: teamGames.compactMap(\.id)) { loaded in
+            running += loaded
             group.leave()
         }
+        group.enter()
+        RunnerEventStore.loadForHitters(Array(rosterHitterIds)) { loaded in
+            running += loaded
+            group.leave()
+        }
+        group.notify(queue: .main) { runnerEvents = running }
         group.notify(queue: .main) { isLoading = false }
     }
 }

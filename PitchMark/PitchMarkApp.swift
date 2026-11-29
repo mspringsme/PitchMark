@@ -52,6 +52,8 @@ struct RootView: View {
     private static let isUITestTourneys = ProcessInfo.processInfo.arguments.contains("-UITestTourneys")
     /// `-UITestPlayAnimations`: sample feed cards with their play animations.
     private static let isUITestPlayAnimations = ProcessInfo.processInfo.arguments.contains("-UITestPlayAnimations")
+    /// `-UITestPitchReplay`: a follower's feed with sample Pitch Replays.
+    private static let isUITestPitchReplay = ProcessInfo.processInfo.arguments.contains("-UITestPitchReplay")
 
     var body: some View {
         Group {
@@ -67,6 +69,8 @@ struct RootView: View {
                 TourneyUITestHarness()
             } else if Self.isUITestPlayAnimations {
                 PlayAnimationsUITestHarness()
+            } else if Self.isUITestPitchReplay {
+                PitchReplayUITestHarness()
             } else if Self.isUITestDemo {
                 PitchTrackerView(isDemoMode: true, onRequireSignIn: {})
                     .id("uitest-demo")

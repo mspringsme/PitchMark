@@ -459,6 +459,18 @@ func buildSavedPlayReviewedEvent(
 /// Where the review sheet's Back/Save row goes when it opens from Save
 /// Result (2026-11-05, user's call: tap Save Result, then Save, without
 /// moving the finger). All in the sheet's own points.
+/// The review sheet's starting count: the saved count, or - for a pitch
+/// that ended the at-bat - the count it was thrown at.
+enum ReviewCount {
+    static func initial(for event: PitchEvent) -> AtBatCount {
+        if event.atBatEnd != nil, let before = event.storedCountBefore {
+            return AtBatCount(balls: max(0, min(3, before.balls)), strikes: max(0, min(2, before.strikes)))
+        }
+        return AtBatCount(balls: max(0, min(3, event.atBatBalls ?? 0)),
+                          strikes: max(0, min(2, event.atBatStrikes ?? 0)))
+    }
+}
+
 enum ReviewSaveLayout {
     static let barHeight: CGFloat = 56
     static let topPadding: CGFloat = 20
@@ -491,6 +503,13 @@ enum ReviewSaveLayout {
         let highest = sheetWidth - 16 - saveWidth / 2
         return max(lowest, min(wanted, max(lowest, highest)))
     }
+
+    /// The sheet's frame as the layout reads it: whole points, so the
+    /// fractional frames of a presentation in progress can't keep it moving.
+    static func settled(_ frame: CGRect) -> CGRect {
+        CGRect(x: frame.minX.rounded(), y: frame.minY.rounded(),
+               width: frame.width.rounded(), height: frame.height.rounded())
+    }
 }
 
 struct SavedPlayReviewSheetView: View {
@@ -505,6 +524,8 @@ struct SavedPlayReviewSheetView: View {
     let saveAnchor: CGRect?
 
     @State private var sheetFrame: CGRect = .zero
+    /// How the reviewed pitch ended the at-bat, if it did.
+    private let endedAs: AtBatTerminal?
     @State private var headerHeight: CGFloat = 34
     @State private var countCardHeight: CGFloat = 150
     @State private var draftBalls: Int
@@ -533,8 +554,13 @@ struct SavedPlayReviewSheetView: View {
         self.onBack = onBack
         self.onSave = onSave
 
-        let balls = max(0, min(3, initialEvent.atBatBalls ?? 0))
-        let strikes = max(0, min(2, initialEvent.atBatStrikes ?? 0))
+        // A pitch that ended the at-bat stores the reset 0-0; the review shows
+        // the count it was thrown at instead (2026-11-28, user's call). Saving
+        // still goes through stampReviewedCount, which resets an ended at-bat.
+        let shown = ReviewCount.initial(for: initialEvent)
+        let balls = shown.balls
+        let strikes = shown.strikes
+        self.endedAs = initialEvent.atBatEnd
         let normalizedOutcome = (initialEvent.outcome ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let isWalk = normalizedOutcome.caseInsensitiveCompare("Walk") == .orderedSame || normalizedOutcome == "BB"
         // Credited hit, not "looks like a hit": a reached-on-error "1B" must
@@ -660,7 +686,7 @@ struct SavedPlayReviewSheetView: View {
     private var countSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("Count")
+                Text(endedAs.map { "Count · \($0.displayText)" } ?? "Count")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -914,7 +940,14 @@ struct SavedPlayReviewSheetView: View {
                 .padding(20)
             }
         }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { sheetFrame = $0 }
+        // Whole points, written on the next run-loop turn: writing it inside
+        // the sheet's presentation layout re-laid the sheet out in the same
+        // pass, mid-transition, forever (main-thread hang, 2026-11-28).
+        .onGeometryChange(for: CGRect.self) { ReviewSaveLayout.settled($0.frame(in: .global)) } action: { frame in
+            DispatchQueue.main.async {
+                if sheetFrame != frame { sheetFrame = frame }
+            }
+        }
     }
 }
 
@@ -939,6 +972,9 @@ struct PitchCardView: View {
     let atBatCountText: String?
     let trackingMode: TrackingMode
     let hideHeader: Bool
+    /// Shown in the header before "Pitch #" (the coach's Pitch replay
+    /// button, PitchCardReplay).
+    var headerAccessory: AnyView? = nil
 
     let onLongPress: () -> Void
     
@@ -961,8 +997,10 @@ struct PitchCardView: View {
         gameTitle: String? = nil,
         headerTitle: String? = nil,
         hideHeader: Bool = false,
+        headerAccessory: AnyView? = nil,
         onLongPress: @escaping (() -> Void) = {}
     ) {
+        self.headerAccessory = headerAccessory
         self.batterSide = batterSide
         self.leftImage = leftImage
         self.topText = topText
@@ -1002,6 +1040,9 @@ struct PitchCardView: View {
                         .padding(.top, 8)
                         .padding(.leading, 8)
                     Spacer()
+                    if let headerAccessory {
+                        headerAccessory.padding(.top, 8)
+                    }
                     if let pitchNumber = pitchNumber {
                         Text("Pitch #\(pitchNumber)")
                             .font(.caption)
@@ -1013,6 +1054,12 @@ struct PitchCardView: View {
                 }
             }
             
+            if hideHeader, let headerAccessory {
+                HStack { Spacer(); headerAccessory }
+                    .padding(.top, 6)
+                    .padding(.trailing, 8)
+            }
+
             // 🧩 Main card content
             content
                 .padding(.horizontal, 0)
@@ -1403,6 +1450,51 @@ enum CardHeader {
     }
 }
 
+/// The coach's pitch replay on the cards (2026-11-28): a Pitch button
+/// that opens the at-bat replay, and the newest pitch playing inline after
+/// it's saved. Provided by the PitchMark app (CardReplayPresenter); the
+/// Display never sets it, so its cards stay as they were.
+struct PitchCardReplay {
+    var autoPlayId: String?
+    var canReplay: (PitchEvent, [PitchEvent]) -> Bool
+    var open: (PitchEvent, [PitchEvent]) -> Void
+    var inline: (PitchEvent, [PitchEvent], @escaping () -> Void) -> AnyView?
+    var finished: (PitchEvent) -> Void
+}
+
+private struct PitchCardReplayKey: EnvironmentKey {
+    static let defaultValue: PitchCardReplay? = nil
+}
+
+extension EnvironmentValues {
+    var pitchCardReplay: PitchCardReplay? {
+        get { self[PitchCardReplayKey.self] }
+        set { self[PitchCardReplayKey.self] = newValue }
+    }
+}
+
+/// The cards' "Pitch" button (opens the at-bat replay).
+struct PitchReplayCapsule: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "circle.grid.3x3.fill")
+                Text("Pitch")
+            }
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .foregroundStyle(Color.pitchMarkActiveGray)
+            .background(Capsule().stroke(Color.pitchMarkActiveGray.opacity(0.5), lineWidth: 1))
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Pitch replay")
+        .accessibilityIdentifier("card.pitchReplay")
+    }
+}
+
 struct PitchResultCard: View {
     let event: PitchEvent
     let allEvents: [PitchEvent] // ✅ Add this
@@ -1414,6 +1506,10 @@ struct PitchResultCard: View {
     
     @Binding var isSelecting: Bool
     @Binding var isSelected: Bool
+    /// The coach's pitch replay (PitchMark only; nil on the Display).
+    @Environment(\.pitchCardReplay) private var replay
+    @State private var inlinePlaying = false
+    @State private var didAutoPlay = false
 
     init(
         event: PitchEvent,
@@ -1568,6 +1664,7 @@ struct PitchResultCard: View {
             return candidate
         }
 
+        VStack(spacing: 6) {
         HStack(alignment: .center, spacing: 8) {
             if isSelecting {
                 VStack {
@@ -1602,10 +1699,32 @@ struct PitchResultCard: View {
                 headerTitle: CardHeader.title(pitcherName: selectedPlayerName, event: event,
                                               matchup: matchup, fallbackOpponent: derivedGameTitle(from: event)),
                 hideHeader: isParticipant,
+                headerAccessory: replayButton,
                 onLongPress: { }
             )
         }
+            if inlinePlaying, let replay,
+               let inline = replay.inline(event, resolvedAllEvents, { inlinePlaying = false; replay.finished(event) }) {
+                inline
+            }
+        }
         .padding(.horizontal, 2)
+        .onAppear { startAutoPlayIfNeeded() }
+        .onChange(of: replay?.autoPlayId) { _, _ in startAutoPlayIfNeeded() }
+    }
+
+    /// The newest pitch plays inline once, right after it's saved - the
+    /// pitch, then the batted ball (as the feed does).
+    private func startAutoPlayIfNeeded() {
+        guard let replay, !didAutoPlay, replay.autoPlayId == event.identity,
+              replay.canReplay(event, allEvents) else { return }
+        didAutoPlay = true
+        inlinePlaying = true
+    }
+
+    private var replayButton: AnyView? {
+        guard let replay, !isSelecting, replay.canReplay(event, allEvents) else { return nil }
+        return AnyView(PitchReplayCapsule { replay.open(event, allEvents) })
     }
     
     private func derivedGameTitle(from event: PitchEvent) -> String? {
@@ -1742,6 +1861,8 @@ enum LineupPlayerTarget {
 }
 
 struct PitchEventDetailPopover: View {
+    /// The coach's pitch replay for the Pitch cards row (nil on Display).
+    @Environment(\.pitchCardReplay) private var cardReplay
     let event: PitchEvent
     let allEvents: [PitchEvent]
     let templateName: String
@@ -2337,6 +2458,10 @@ struct PitchEventDetailPopover: View {
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
+                            if let replay = cardReplay, replay.canReplay(evt, allEvents) {
+                                PitchReplayCapsule { replay.open(evt, allEvents) }
+                                    .padding(.top, 4)
+                            }
                         }
                         .frame(minWidth: 180, maxWidth: 220, alignment: .leading)
                         .layoutPriority(1)
@@ -3883,6 +4008,12 @@ struct PitchEvent: Codable, Identifiable {
     var atBatBalls: Int? = nil
     var atBatStrikes: Int? = nil
     var atBatCount: String? = nil
+    /// The count this pitch was thrown at (2026-11-28), stamped by
+    /// `applyCount` from the result sheet's seed. Nil on older pitches,
+    /// whose count-before is the previous pitch's count. It's what lets a
+    /// hand correction on the tracker (3-2 back to 3-1) reach the replay.
+    var countBeforeBalls: Int? = nil
+    var countBeforeStrikes: Int? = nil
     var trackingMode: TrackingMode? = .coach
 
     /// The coach's after-the-fact guess at what the opposing catcher actually

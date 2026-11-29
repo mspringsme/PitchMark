@@ -54,8 +54,10 @@ struct GameFeedWriterHook: ViewModifier {
     }
 
     /// Changes whenever a pitch is added, edited or undone, or the board moves.
-    static func signature(_ pitches: [PitchEvent], inning: Int, us: Int, them: Int) -> String {
-        var parts = ["\(inning)", "\(us)", "\(them)", "\(pitches.count)"]
+    static func signature(_ pitches: [PitchEvent], inning: Int, us: Int, them: Int,
+                          runners: [RunnerEvent] = []) -> String {
+        var parts = ["\(inning)", "\(us)", "\(them)", "\(pitches.count)", "r\(runners.count)"]
+        parts += runners.map { "\($0.id)|\($0.kind)|\($0.from)|\($0.to)" }
         for p in pitches {
             parts.append("\(p.id ?? "")|\(p.outcome ?? "")|\(p.isBall ?? false)|\(p.strikeSwinging)|\(p.atBatBalls ?? -1)|\(p.atBatStrikes ?? -1)|\(p.play?.runs ?? 0)|\(p.opponentBatterId ?? "")")
         }
@@ -595,6 +597,17 @@ struct FollowerGameView: View {
     let feeds: [GameFeedDoc]
     @StateObject private var model = FollowerGameModel()
     @State private var tab = "all"
+    /// Pitch Replay of a play's at-bat (PitchReplayView).
+    @State private var replayRequest: PitchReplayRequest? = nil
+
+    /// Opens the at-bat a play belongs to, built from its own feed's events
+    /// (each feed is one scorer's account of the game).
+    private func openReplay(_ event: GameFeedEvent) {
+        guard let events = model.events.values.first(where: { $0.contains { $0.id == event.id } }),
+              let atBat = PitchReplayRules.atBat(containing: event.id, in: events) else { return }
+        replayRequest = PitchReplayRequest(title: "\(event.batterLabel) · Inn. \(event.inning)",
+                                           atBat: atBat, pitchId: event.id)
+    }
 
     private var sortedFeeds: [GameFeedDoc] {
         feeds.sorted { a, b in a.kind == b.kind ? a.title < b.title : a.kind == .official }
@@ -667,6 +680,7 @@ struct FollowerGameView: View {
                     FeedPlayRow(event: item.event, isOut: outs.contains(item.event.id),
                                 autoPlay: model.autoPlayIds.contains(item.event.id),
                                 onPlayed: { model.played(item.event.id) },
+                                onPitchReplay: { openReplay(item.event) },
                                 feedTitle: tab == "all" && sortedFeeds.count > 1 ? item.feedTitle : nil,
                                 ourName: scoreNames.our, theirName: scoreNames.their)
                 }
@@ -676,6 +690,9 @@ struct FollowerGameView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { model.start(feeds) }
         .onDisappear { model.stop() }
+        .appSheet(item: $replayRequest) { request in
+            PitchReplayView(title: request.title, atBat: request.atBat, startPitchId: request.pitchId)
+        }
     }
 }
 
@@ -689,14 +706,33 @@ struct FeedPlayRow: View {
     /// Run the play animation on appearing (PlayAnimation.swift).
     var autoPlay: Bool = false
     var onPlayed: () -> Void = {}
+    /// Opens Pitch Replay; shown when the play carries replay facts.
+    var onPitchReplay: (() -> Void)? = nil
     let feedTitle: String?
     var ourName: String = "Us"
     var theirName: String = "Them"
 
     @State private var animating = false
     @State private var didAutoPlay = false
+    /// The pitch itself plays first (Pitch Replay, 2026-11-28), then the
+    /// batted ball if there is one.
+    @State private var pitchAnimating = false
 
     private var plan: PlayAnimationPlan? { PlayAnimationPlan.make(for: event) }
+    private var replayPitch: ReplayPitch? { PitchReplayRules.replayPitch(from: event) }
+    private var hasAnimation: Bool { plan != nil || replayPitch != nil }
+
+    /// Auto-play: the pitch first when the play carries one, else the field.
+    private func startAutoPlay() {
+        guard !didAutoPlay, hasAnimation else { return }
+        didAutoPlay = true
+        if replayPitch != nil { pitchAnimating = true } else { animating = true }
+    }
+
+    private func pitchFinished() {
+        pitchAnimating = false
+        if plan != nil { animating = true } else { onPlayed() }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -718,7 +754,7 @@ struct FeedPlayRow: View {
                         Text(event.kindLabel)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(isOut ? Color.red : Color.secondary)
-                        if plan != nil, !animating {
+                        if plan != nil, !animating, !pitchAnimating {
                             Button { animating = true } label: {
                                 Image(systemName: "play.circle.fill")
                                     .font(.system(size: 18))
@@ -729,7 +765,11 @@ struct FeedPlayRow: View {
                             .accessibilityIdentifier("feed.play")
                         }
                     }
-                    if animating, let plan {
+                    if pitchAnimating, let replayPitch {
+                        FeedPitchAnimationView(pitch: replayPitch, onDone: pitchFinished)
+                            .frame(height: 230)
+                            .frame(maxWidth: .infinity)
+                    } else if animating, let plan {
                         PlayAnimationView(plan: plan) {
                             animating = false
                             onPlayed()
@@ -763,6 +803,38 @@ struct FeedPlayRow: View {
                     }
                 }
                 Spacer(minLength: 8)
+                // The bases after this play, in the card's middle
+                // (2026-11-28, user) - hidden while the big field plays.
+                // Pinned beside the board column so every card's field
+                // sits in the same place.
+                // The Pitch button sits right above the field (user, 2026-11-28).
+                let showsPitchButton = onPitchReplay != nil && event.zone != nil && event.replayResult != nil
+                let bases = (animating || pitchAnimating) ? nil : event.basesAfter
+                if showsPitchButton || bases != nil {
+                    VStack(spacing: 6) {
+                        if showsPitchButton, let onPitchReplay {
+                            Button(action: onPitchReplay) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "circle.grid.3x3.fill")
+                                    Text("Pitch")
+                                }
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .foregroundStyle(Color.pitchMarkActiveGray)
+                                    .background(Capsule().stroke(Color.pitchMarkActiveGray.opacity(0.5), lineWidth: 1))
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Pitch replay")
+                            .accessibilityIdentifier("feed.pitchReplay")
+                        }
+                        if let bases {
+                            FeedBasesView(bases: bases)
+                        }
+                    }
+                    .frame(minWidth: 72)
+                    .padding(.trailing, 12)
+                }
                 if event.outs != nil || event.ourScore != nil {
                     VStack(alignment: .trailing, spacing: 1) {
                         if let outsLabel = event.outsLabel { Text(outsLabel) }
@@ -774,23 +846,62 @@ struct FeedPlayRow: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.trailing)
+                    .frame(width: 78, alignment: .trailing)
                 }
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .contain)
         .onAppear {
-            if autoPlay, !didAutoPlay, plan != nil {
-                didAutoPlay = true
-                animating = true
-            }
+            if autoPlay { startAutoPlay() }
         }
         .onChange(of: autoPlay) { _, now in
-            if now, !didAutoPlay, plan != nil {
-                didAutoPlay = true
-                animating = true
+            if now { startAutoPlay() }
+        }
+    }
+}
+
+/// A small infield with a dot on each occupied base - the bases after a
+/// feed play. Cropped from FieldImage2 (the result sheet's field) around
+/// the diamond, at the same bag positions (`PlayAnimationPlan.point`).
+struct FeedBasesView: View {
+    let bases: [Int]
+    var width: CGFloat = 72
+    var height: CGFloat = 70
+
+    /// The part of FieldImage2 shown: the infield (0-1 of the picture).
+    static let crop = CGRect(x: 0.28, y: 0.42, width: 0.44, height: 0.30)
+
+    var body: some View {
+        let imageW = width / Self.crop.width
+        let imageH = height / Self.crop.height
+        let place = { (p: CGPoint) -> CGPoint in
+            CGPoint(x: (p.x - Self.crop.minX) * imageW, y: (p.y - Self.crop.minY) * imageH)
+        }
+        ZStack(alignment: .topLeading) {
+            Image("FieldImage2")
+                .resizable()
+                .frame(width: imageW, height: imageH)
+                .offset(x: -Self.crop.minX * imageW, y: -Self.crop.minY * imageH)
+            ForEach(bases, id: \.self) { base in
+                Circle()
+                    .fill(Color.white)
+                    .overlay(Circle().stroke(Color.black.opacity(0.75), lineWidth: 1.5))
+                    .frame(width: 11, height: 11)
+                    .position(place(PlayAnimationPlan.point(base)))
             }
         }
+        .frame(width: width, height: height, alignment: .topLeading)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .allowsHitTesting(false)
+        .accessibilityElement()
+        .accessibilityLabel(Self.spokenBases(bases))
+        .accessibilityIdentifier("feed.bases")
+    }
+
+    static func spokenBases(_ bases: [Int]) -> String {
+        guard !bases.isEmpty else { return "Bases empty" }
+        return "Runners on " + bases.map { Base.name($0) }.joined(separator: ", ")
     }
 }
 

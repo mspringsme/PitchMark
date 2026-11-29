@@ -55,16 +55,8 @@ final class ResultSheetButtonsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed, "the sheet closed after saving")
     }
 
-    /// Rule 54: the catcher's pop-up has Skip, not No.
-    func testCatcherPopUpSaysSkip() {
-        openResultSheet(pitch: "Catcher")
-        let skip = app.buttons["Skip"]
-        if !skip.waitForExistence(timeout: 8) {
-            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/private/tmp/claude-501/-Users-markspringer-Documents-PitchMark/3d87f09b-ca3a-4a54-8fa7-483216f34c2c/scratchpad/catcher.png"))
-        }
-        XCTAssertTrue(skip.exists, "Skip button")
-        XCTAssertFalse(app.buttons["No"].exists, "no No button")
-    }
+    // Rule 54 (the catcher's pop-up says Skip) went with the pop-up,
+    // removed 2026-11-28; Track Game's Skip is in TrackGameEstimateUITests.
 }
 
 /// Rule 64 (approved 2026-11-05): the review's Save opens where Save Result

@@ -49,6 +49,10 @@ enum PitchEventEdit {
             updated.atBatStrikes = edited.atBatStrikes
             updated.atBatCount = edited.atBatCount
         }
+        if edited.countBeforeBalls != nil, edited.countBeforeStrikes != nil {
+            updated.countBeforeBalls = edited.countBeforeBalls
+            updated.countBeforeStrikes = edited.countBeforeStrikes
+        }
         updated.play = BaseRunnerRules.playIfConsistent(
             edited.play ?? original.play,
             outcome: edited.outcome,

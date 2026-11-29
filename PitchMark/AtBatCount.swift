@@ -193,7 +193,13 @@ extension PitchEvent {
     /// Stamp the count onto this event from a single place, so the numeric fields
     /// and the human-readable label can never disagree. `atBatCount` is written
     /// for display only and is never parsed back into a count.
-    mutating func applyCount(_ count: AtBatCount, terminal: AtBatTerminal?) {
+    /// `before` (the count it was thrown at) is stamped when given and
+    /// otherwise left as it was - the review step doesn't know it.
+    mutating func applyCount(_ count: AtBatCount, terminal: AtBatTerminal?, before: AtBatCount? = nil) {
+        if let before {
+            countBeforeBalls = before.balls
+            countBeforeStrikes = before.strikes
+        }
         if let terminal {
             // A terminal pitch is labelled by how the at-bat ended, and the stored
             // count is the reset one the next batter starts from.
@@ -205,6 +211,14 @@ extension PitchEvent {
             atBatStrikes = count.strikes
             atBatCount = count.displayText
         }
+    }
+}
+
+extension PitchEvent {
+    /// The stored count-before, when this pitch has one.
+    var storedCountBefore: AtBatCount? {
+        guard let balls = countBeforeBalls, let strikes = countBeforeStrikes else { return nil }
+        return AtBatCount(balls: balls, strikes: strikes)
     }
 }
 

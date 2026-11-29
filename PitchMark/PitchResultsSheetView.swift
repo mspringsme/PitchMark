@@ -829,6 +829,7 @@ private struct ToggleSection: View {
         .buttonStyle(.plain)
         .disabled(disabled)
         .opacity(disabled ? 0.45 : 1)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     var body: some View {
@@ -944,6 +945,53 @@ private struct ToggleSection: View {
             .frame(height: 56)
         }
         .padding(.horizontal)
+    }
+}
+
+/// The result sheet's top toggles (Swinging, Looking, Ball, WP, PB, HBP):
+/// which can't be picked right now. Swinging, Looking and Ball never lock
+/// each other out (2026-11-28, user's call) - tapping one switches to it,
+/// its action clears the others - so the coach can flip between them fast.
+enum PitchResultToggle: Equatable {
+    case swinging, looking, ball, wildPitch, passedBall, hitBatter
+
+    struct State: Equatable {
+        var swinging = false, looking = false, ball = false
+        var wildPitch = false, passedBall = false, hitBatter = false
+        var walk = false, bunt = false, hr = false, grounderRow = false, foul = false
+    }
+
+    func isDisabled(in s: State) -> Bool {
+        let blockedByPlay = s.bunt || s.hr || s.grounderRow || s.foul
+        switch self {
+        case .swinging:
+            if s.swinging { return false }
+            return s.hitBatter || s.walk || blockedByPlay
+        case .looking:
+            if s.looking { return false }
+            return s.hitBatter || s.walk || blockedByPlay
+        case .ball:
+            if s.ball { return false }
+            return s.hitBatter || blockedByPlay
+        case .wildPitch:
+            if s.wildPitch { return false }
+            return s.passedBall || s.hitBatter || blockedByPlay
+        case .passedBall:
+            if s.passedBall { return false }
+            return s.wildPitch || s.hitBatter || blockedByPlay
+        case .hitBatter:
+            if s.hitBatter { return false }
+            return s.swinging || s.looking || s.ball || s.passedBall || s.walk || blockedByPlay
+        }
+    }
+
+    /// The sheet opens with Ball on when the main screen's result spot is a
+    /// ball (the most common result) and nothing else is picked yet.
+    static func startsAsBall(locationLabel: String?, hasSelection: Bool) -> Bool {
+        guard !hasSelection, let label = locationLabel?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            return false
+        }
+        return label.hasPrefix("Ball ")
     }
 }
 
@@ -1154,6 +1202,11 @@ struct PitchResultSheetView: View {
     /// plus the current selection - it is never mutated directly.
     /// Seed, hand correction and publish guard for the count (CountDraft.swift).
     @State private var countDraft = CountDraft()
+    /// The tracker's count when this sheet opened. Closing without a save
+    /// (Back, then ✕) puts it back - the preview had moved the main screen.
+    @State private var countToRestoreOnClose: AtBatCount? = nil
+    /// The last preview count this sheet sent to the tracker.
+    @State private var lastPublishedPreview: AtBatCount? = nil
     @State private var overrideOpponentJersey: String? = nil
     @State private var overrideOpponentBatterId: String? = nil
     @State private var showMissingLocationPrompt: Bool = false
@@ -1210,6 +1263,10 @@ struct PitchResultSheetView: View {
     let allPitchEvents: [PitchEvent]
     let suggestedCountSeed: (balls: Int, strikes: Int)?
     let currentCountSeed: (balls: Int, strikes: Int)?
+    /// The tracker's hand change to this batter's count since their last
+    /// saved pitch (CountCorrection.applies, already checked) - wins over
+    /// that pitch's stored count.
+    var handCorrection: AtBatCount? = nil
     /// Editing a saved pitch: the count it was thrown at
     /// (PitchEventEdit.countBefore). The batter's latest pitch, which seeds
     /// a new pitch, is the wrong start for an old one.
@@ -1405,7 +1462,7 @@ struct PitchResultSheetView: View {
                                     countDraft.tapBall(value, facts: currentPitchFacts)
                                 } label: {
                                     countCircle(
-                                        isFilled: value <= resolvedCount.balls,
+                                        isFilled: value <= shownCount.balls,
                                         fillColor: .red,
                                         strokeColor: .red
                                     )
@@ -1426,7 +1483,7 @@ struct PitchResultSheetView: View {
                                     countDraft.tapStrike(value, facts: currentPitchFacts)
                                 } label: {
                                     countCircle(
-                                        isFilled: value <= resolvedCount.strikes,
+                                        isFilled: value <= shownCount.strikes,
                                         fillColor: .green,
                                         strokeColor: .green
                                     )
@@ -1438,7 +1495,8 @@ struct PitchResultSheetView: View {
 
                     Spacer()
 
-                    Text("Count: \(resolvedCount.displayText)")
+                    Text(countLabel)
+                        .accessibilityIdentifier("result.count")
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                         .lineLimit(1)
@@ -1458,8 +1516,8 @@ struct PitchResultSheetView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button {
+                    // Clears the picks, never the count (2026-11-28, user's call).
                     resetSelections()
-                    countDraft.resetToStart()
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                         .font(.caption.weight(.semibold))
@@ -1556,14 +1614,7 @@ struct PitchResultSheetView: View {
         errorPositionAnswers = initialErrorPositions ?? []
     }
 
-    private enum TopToggleRule {
-        case swinging
-        case looking
-        case ball
-        case wildPitch
-        case passedBall
-        case hitBatter
-    }
+    private typealias TopToggleRule = PitchResultToggle
 
     private var grounderRowOutcomes: Set<String> {
         ["Grounder", "Line", "Pop", "Fly", "Bunt"]
@@ -1575,32 +1626,29 @@ struct PitchResultSheetView: View {
     }
 
     private func isTopToggleDisabled(_ toggle: TopToggleRule) -> Bool {
-        let strikeSelected = isStrikeSwinging || isStrikeLooking
-        let grounderRowSelected = activeGrounderSelection != nil
-        let walkSelected = selectedOutcome == "Walk"
-        let buntSelected = selectedDescriptor == "Bunt"
-        let hrSelected = selectedOutcome == "HR"
-        let foulSelected = isFoulSelected
+        toggle.isDisabled(in: topToggleState)
+    }
 
-        switch toggle {
-        case .swinging:
-            if isStrikeSwinging { return false }
-            return isStrikeLooking || isBall || isHitBatter || walkSelected || buntSelected || hrSelected || grounderRowSelected || foulSelected
-        case .looking:
-            if isStrikeLooking { return false }
-            return isStrikeSwinging || isBall || isHitBatter || walkSelected || buntSelected || hrSelected || grounderRowSelected || foulSelected
-        case .ball:
-            if isBall { return false }
-            return strikeSelected || isHitBatter || buntSelected || hrSelected || grounderRowSelected || foulSelected
-        case .wildPitch:
-            if isWildPitch { return false }
-            return isPassedBall || isHitBatter || buntSelected || hrSelected || grounderRowSelected || foulSelected
-        case .passedBall:
-            if isPassedBall { return false }
-            return isWildPitch || isHitBatter || buntSelected || hrSelected || grounderRowSelected || foulSelected
-        case .hitBatter:
-            if isHitBatter { return false }
-            return strikeSelected || isBall || isPassedBall || walkSelected || buntSelected || hrSelected || grounderRowSelected || foulSelected
+    private var topToggleState: PitchResultToggle.State {
+        PitchResultToggle.State(
+            swinging: isStrikeSwinging, looking: isStrikeLooking, ball: isBall,
+            wildPitch: isWildPitch, passedBall: isPassedBall, hitBatter: isHitBatter,
+            walk: selectedOutcome == "Walk", bunt: selectedDescriptor == "Bunt",
+            hr: selectedOutcome == "HR", grounderRow: activeGrounderSelection != nil,
+            foul: isFoulSelected
+        )
+    }
+
+    /// Nothing picked on the sheet yet (for the Ball default).
+    private var hasAnyResultSelection: Bool {
+        isStrikeSwinging || isStrikeLooking || isBall || isHitBatter || isFoulSelected
+            || selectedOutcome != nil || selectedDescriptor != nil || isHitTagSelected
+    }
+
+    private func applyBallDefaultIfNeeded() {
+        guard isPresented else { return }
+        if PitchResultToggle.startsAsBall(locationLabel: effectiveLocationLabel, hasSelection: hasAnyResultSelection) {
+            isBall = true
         }
     }
 
@@ -1739,7 +1787,7 @@ struct PitchResultSheetView: View {
         // The saved count is exactly what the sheet was showing. Both come from
         // AtBatCountRules, so the preview can no longer disagree with the record.
         let terminal = resolvedTerminal
-        event.applyCount(resolvedCount, terminal: terminal)
+        event.applyCount(resolvedCount, terminal: terminal, before: countDraft.isSeeded ? countDraft.seed : nil)
         if terminal == .walk {
             event.outcome = "Walk"
         }
@@ -1757,6 +1805,8 @@ struct PitchResultSheetView: View {
     }
 
     private func commitReviewedSavedPlayEvent(_ event: PitchEvent) {
+        countToRestoreOnClose = nil
+        lastPublishedPreview = nil
         onCountChanged?(event.atBatBalls ?? 0, event.atBatStrikes ?? 0)
         saveAction(event)
         finalizeSavedPlayReview()
@@ -1785,27 +1835,32 @@ struct PitchResultSheetView: View {
     /// before the coalesced progress snapshot does. See the two-device "Ball
     /// 1 instead of Ball 4" bug this was fixed for.
     private var lastPersistedEventForActiveBatter: PitchEvent? {
-        let activeBatterId = effectiveOpponentBatterId
-        let activeJersey = effectiveOpponentJersey?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return allPitchEvents
-            .filter { existing in
-                if let activeBatterId, !activeBatterId.isEmpty {
-                    return existing.opponentBatterId == activeBatterId
-                }
-                if let activeJersey, !activeJersey.isEmpty {
-                    return existing.opponentJersey?.trimmingCharacters(in: .whitespacesAndNewlines) == activeJersey
-                }
-                return false
-            }
-            .sorted(by: { $0.timestamp < $1.timestamp })
-            .last
+        CountCorrection.latestPitch(batterId: effectiveOpponentBatterId,
+                                    jersey: effectiveOpponentJersey, in: allPitchEvents)
+    }
+
+    /// Closed with no save: the main screen goes back to the count it had.
+    private func restoreCountIfClosedWithoutSaving() {
+        let restore = CountDraft.restoreOnClose(
+            opened: countToRestoreOnClose,
+            lastPublished: lastPublishedPreview,
+            trackerNow: currentCountSeed.map { AtBatCount(balls: $0.balls, strikes: $0.strikes) }
+        )
+        countToRestoreOnClose = nil
+        lastPublishedPreview = nil
+        if let restore { onCountChanged?(restore.balls, restore.strikes) }
     }
 
     private func initializeManualCountIfNeeded() {
         guard !countDraft.isSeeded else { return }
+        if isPresented {
+            countToRestoreOnClose = currentCountSeed.map { AtBatCount(balls: $0.balls, strikes: $0.strikes) }
+            lastPublishedPreview = nil
+        }
         let lastSaved = lastPersistedEventForActiveBatter
         countDraft.open(seed: CountDraft.seed(
             editedPitchSeed: countSeedOverride,
+            handCorrection: countSeedOverride == nil ? handCorrection : nil,
             lastSavedPitchCount: lastSaved.map { (balls: $0.atBatBalls, strikes: $0.atBatStrikes) },
             liveCount: currentCountSeed,
             rememberedCount: suggestedCountSeed
@@ -1835,6 +1890,19 @@ struct PitchResultSheetView: View {
         countDraft.resolved(currentPitchFacts)
     }
 
+    /// What the circles show: the count reached, kept through a final
+    /// pitch (CountDraft.shown).
+    private var shownCount: AtBatCount {
+        countDraft.shown(currentPitchFacts)
+    }
+
+    private var countLabel: String {
+        if let terminal = resolvedTerminal {
+            return "Count: \(shownCount.displayText) · \(terminal.displayText)"
+        }
+        return "Count: \(resolvedCount.displayText)"
+    }
+
     private var resolvedTerminal: AtBatTerminal? {
         countDraft.terminal(currentPitchFacts)
     }
@@ -1844,7 +1912,7 @@ struct PitchResultSheetView: View {
 
         let preferredSeed: AtBatCount? = countDraft.isSeeded
             ? countDraft.seed
-            : suggestedCountSeed.map { AtBatCount(balls: $0.balls, strikes: $0.strikes) }
+            : (handCorrection ?? suggestedCountSeed.map { AtBatCount(balls: $0.balls, strikes: $0.strikes) })
 
         // `atBatCount` is display text only. It is deliberately not parsed back
         // into a count: it can legitimately hold "Strikeout" / "Ball 4" / "HBP",
@@ -2287,6 +2355,9 @@ struct PitchResultSheetView: View {
                 }
             }
             .onChange(of: battedBallTapNormalized) { _, newValue in
+                // A ball put in play isn't a ball - turns off the Ball the
+                // sheet may have started with (PitchResultToggle.startsAsBall).
+                if newValue != nil { isBall = false }
                 guard currentMode == .scout, newValue != nil else { return }
                 shouldScrollToInPlayOutcome = true
             }
@@ -2354,7 +2425,9 @@ struct PitchResultSheetView: View {
                 if newValue {
                     countDraft.close()
                     initializeManualCountIfNeeded()
+                    applyBallDefaultIfNeeded()
                 } else {
+                    restoreCountIfClosedWithoutSaving()
                     countDraft.close()
                     resetSelections()
                 }
@@ -2362,11 +2435,20 @@ struct PitchResultSheetView: View {
             .onAppear {
                 initializeManualCountIfNeeded()
                 seedFieldingIfNeeded()
+                applyBallDefaultIfNeeded()
+            }
+            .onDisappear {
+                // Torn down with the call (the zone's ✕ / Reset) rather than
+                // through isPresented.
+                if !isPresented { restoreCountIfClosedWithoutSaving() }
+            }
+            .onChange(of: effectiveLocationLabel) { _, _ in
+                applyBallDefaultIfNeeded()
             }
             // One notification point for the whole sheet. Previously each tap site
             // called onCountChanged by hand, so any path that forgot to call it
             // left the rest of the app showing a stale count.
-            .onChange(of: resolvedCount) { _, newValue in
+            .onChange(of: shownCount) { _, newValue in
                 // Only publish while the sheet is actually open and seeded.
                 //
                 // Tearing the sheet down clears every selection, which makes
@@ -2376,6 +2458,7 @@ struct PitchResultSheetView: View {
                 // so every recorded pitch snapped the game back to its pre-pitch
                 // count and the next pitch re-seeded from there.
                 guard countDraft.shouldPublish(isPresented: isPresented) else { return }
+                lastPublishedPreview = newValue
                 onCountChanged?(newValue.balls, newValue.strikes)
             }
             .alert("Result Location Required", isPresented: $showMissingLocationPrompt) {

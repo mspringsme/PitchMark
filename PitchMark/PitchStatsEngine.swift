@@ -10,6 +10,10 @@ struct PitchStatsSnapshot {
     let strikeSwingingCount: Int
     let foulCount: Int
     let walkCount: Int
+    /// Hit by pitch and strikeouts (2026-11-28): every stats sheet that
+    /// listed walks left these out.
+    let hitByPitchCount: Int
+    let strikeoutCount: Int
     let hitCount: Int
     let wildPitchCount: Int
     let passedBallCount: Int
@@ -32,8 +36,12 @@ struct PitchStatsSnapshot {
         passedBallCount: Int,
         firstPitchStrike: (made: Int, total: Int),
         pitchBreakdown: [(name: String, count: Int)],
-        outcomeBreakdown: [(name: String, count: Int)]
+        outcomeBreakdown: [(name: String, count: Int)],
+        hitByPitchCount: Int = 0,
+        strikeoutCount: Int = 0
     ) {
+        self.hitByPitchCount = hitByPitchCount
+        self.strikeoutCount = strikeoutCount
         self.totalPitches = totalPitches
         self.strikePitches = strikePitches
         self.ballPitches = ballPitches
@@ -79,6 +87,11 @@ enum PitchStatsCalculator {
         event.atBatEnd == .walk
     }
 
+    /// Hit by pitch, by the same rule as a walk (AtBatCountRules).
+    static func isHitByPitch(_ event: PitchEvent) -> Bool {
+        event.atBatEnd == .hitByPitch
+    }
+
     static func snapshot(for events: [PitchEvent]) -> PitchStatsSnapshot {
         let strikePitches = events.filter { inferredPitchResultType(for: $0) == .strike }.count
         let ballPitches = events.filter { inferredPitchResultType(for: $0) == .ball }.count
@@ -120,7 +133,9 @@ enum PitchStatsCalculator {
             passedBallCount: events.filter { $0.passedBall }.count,
             firstPitchStrike: sharedFirstPitchStrikeMetrics(for: events),
             pitchBreakdown: pitchBreakdown,
-            outcomeBreakdown: outcomeBreakdown
+            outcomeBreakdown: outcomeBreakdown,
+            hitByPitchCount: events.filter(isHitByPitch).count,
+            strikeoutCount: events.filter(isStrikeout).count
         )
     }
 }

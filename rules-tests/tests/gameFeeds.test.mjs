@@ -14,6 +14,12 @@
 //   7 listing a game's feeds: members and approved team followers
 //   8 feed events: only the scorer writes, only the outcome fields; read
 //     as in 6
+//   8b (2026-11-27, Pitch Replay) feed events may carry zone (17 spots),
+//     hand R/L, result (7 kinds), balls 0-3, strikes 0-2 and an at-bat id
+//     up to 64 characters - nothing else, only by the scorer
+//   8c (2026-11-28) a base-running play (steal, pickoff...) is an event of
+//     kind "runner" with the same fields - accepted as written; anything
+//     past the allowed fields is still refused
 //   9 asking to follow a feed: yourself, arriving requested, only if on the
 //     team; the scorer approves or removes; you can leave
 //
@@ -298,6 +304,50 @@ describe("8 feed events", () => {
     await assertFails(setDoc(doc(f, "gameFeeds/f1/events/e8"),
       event({ moves: [{ f: 0, t: 1 }, { f: 1, t: 2 }, { f: 2, t: 3 }, { f: 3, t: 4 }, { f: 0, t: 1 }] })));
     await assertFails(setDoc(doc(f, "gameFeeds/f1/events/e9"), event({ moves: "1-4" })));
+  });
+
+  // 2026-11-27 (user approved): Pitch Replay - where the pitch went (one
+  // of 17 grid spots), batter hand, recorded result, count before, at-bat.
+  it("Pitch Replay: zone, hand, result, count before and at-bat", async () => {
+    const f = db("coach");
+    const replay = { zone: "sui", hand: "L", result: "foulBunt", balls: 3, strikes: 2, atBat: "a".repeat(64) };
+    await assertSucceeds(setDoc(doc(f, "gameFeeds/f1/events/r1"), event({ kind: "foul", text: "Foul 3-2", ...replay })));
+    for (const zone of ["buo", "bu", "bui", "suo", "su", "sui", "bo", "so", "sm", "si", "bi", "sdo", "sd", "sdi", "bdo", "bd", "bdi"]) {
+      await assertSucceeds(setDoc(doc(f, "gameFeeds/f1/events/r2"), event({ ...replay, zone })), zone);
+    }
+    for (const result of ["ball", "calledStrike", "swingMiss", "foul", "inPlay", "bunt", "foulBunt"]) {
+      await assertSucceeds(setDoc(doc(f, "gameFeeds/f1/events/r3"), event({ ...replay, result })), result);
+    }
+  });
+
+  it("Pitch Replay: refuses anything outside those values", async () => {
+    const f = db("coach");
+    const replay = { zone: "sm", hand: "R", result: "ball", balls: 0, strikes: 0, atBat: "e1" };
+    for (const bad of [{ zone: "Strike Up" }, { zone: "bm" }, { zone: 3 }, { hand: "S" }, { hand: "right" },
+      { result: "Rise" }, { result: "strike" }, { balls: 4 }, { balls: -1 }, { balls: 1.5 }, { balls: "1" },
+      { strikes: 3 }, { strikes: -1 }, { atBat: "a".repeat(65) }, { atBat: 7 }]) {
+      await assertFails(setDoc(doc(f, "gameFeeds/f1/events/r4"), event({ ...replay, ...bad })), JSON.stringify(bad));
+    }
+    await assertFails(setDoc(doc(db("family"), "gameFeeds/f1/events/r5"), event(replay)));
+  });
+
+  // 2026-11-28: base-running plays between pitches, kind "runner".
+  it("a base-running play is accepted as the scorer's phone writes it", async () => {
+    const f = db("coach");
+    const steal = event({
+      kind: "runner", text: "Steals 2nd", detail: ["Steals 2nd"], batter: "Juju", jersey: "1", runs: 0,
+      batting: "Hawks", ourScore: 0, theirScore: 0, outs: 1,
+      moves: [{ f: 1, t: 2 }, { f: 3, t: 3 }],
+    });
+    await assertSucceeds(setDoc(doc(f, "gameFeeds/f1/events/runner-s1"), steal));
+    await assertSucceeds(setDoc(doc(f, "gameFeeds/f1/events/runner-h1"),
+      { ...steal, text: "Steals home", detail: ["Steals home"], runs: 1, moves: [{ f: 3, t: 4 }] }));
+    // Nothing past the allowed fields - not the runner record, not the bases.
+    for (const extra of [{ runner: { id: "cell-1", label: "#1" } }, { basesBefore: { first: "#1" } }, { hitterId: "h1" }]) {
+      await assertFails(setDoc(doc(f, "gameFeeds/f1/events/runner-x"), { ...steal, ...extra }));
+    }
+    // Only the scorer.
+    await assertFails(setDoc(doc(db("family"), "gameFeeds/f1/events/runner-y"), steal));
   });
 
   it("HIGH RISK: no pitch, location, codes, key or estimate", async () => {

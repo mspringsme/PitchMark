@@ -78,7 +78,22 @@ Two rules that are easy to violate by accident:
    The review step (`buildSavedPlayReviewedEvent`) goes through
    `applyCount` too (`PitchEventEdit.stampReviewedCount`); it used to write
    `"b-s"` by hand and turned every walk/strikeout label into `"0-0"`.
-3. **Editing a saved pitch counts from the pitch before it**
+3. **A hand change to the count on the tracker wins for that batter's
+   next pitch (2026-11-28)** - `CountCorrection` (CountDraft.swift), set by
+   the ball/strike bindings, applies only while that batter has no newer
+   saved pitch; otherwise the saved pitch still beats the live count. Each
+   pitch now stores the count it was thrown at (`countBeforeBalls/Strikes`,
+   stamped by `applyCount(..., before:)`), which the replay reads first.
+4. **The result sheet shows the count reached (2026-11-28)**
+   (`CountDraft.shown`): a walk/strikeout/hit keeps the count it was
+   thrown at on the circles ("3-1 · Ball 4"), the review sheet opens on it
+   (`ReviewCount.initial`), the saved pitch still stores 0-0. Closing
+   unsaved puts the main screen's count back, only if it still shows the
+   sheet's own preview (`CountDraft.restoreOnClose`). Refresh clears the
+   picks, never the count. A Ball spot starts with Ball on
+   (`PitchResultToggle.startsAsBall`; a field tap turns it off), and
+   Swinging / Looking / Ball never lock each other out.
+5. **Editing a saved pitch counts from the pitch before it**
    (`PitchEventEdit.countBefore`, passed as `countSeedOverride`), not the
    batter's latest pitch, and only an edit of the game's latest pitch moves
    the tracker's count. Later pitches keep their labels (user's choice).
@@ -98,6 +113,17 @@ whether a pitch ended an at-bat is `PitchEvent.atBatEnd`
 count strikeouts or walks by their K/ꓘ/Walk label alone, older pitches
 carry none. Percentages go through `statPercent` (rounded, user's
 choice). Strike/ball is `inferredPitchResultType`; hit-by-pitch is a ball.
+
+**2026-11-28 omissions fixed (`AllStatsTests` is the whole-game check -
+run it after any stats change):** pitching numbers carry HBP and
+strikeouts (`PitchStatsSnapshot.hitByPitchCount/strikeoutCount`, same
+`atBatEnd` rule) and every pitching sheet shows them; the game summary's
+Walks/Hits come from the pitches, never the scoreboard counters; the team
+batting sheet reads running from the team's own games
+(`RunnerEventStore.loadForGames`) and credits each play to the team
+batting on that game's latest pitch before it
+(`TeamBatting.teamRunnerEvents`) - it used to read only linked players'
+/hitters copies, so jersey-only runners never counted.
 
 ## Firestore: things that will hang or clobber
 
@@ -1155,6 +1181,14 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
   to put the game's last key back right after "Keep No Key". Only a key
   the coach picks ends No Key; a live partner follows the coach's key and
   doesn't start on No Key.
+- **A Catcher call has no estimate (2026-11-28, user's call: guessing
+  where the catcher meant it to go is subjective).** Its one zone tap is
+  where the pitch went and the result sheet opens straight away;
+  `PitchEntryFlow.showsEstimate` is Track Game only.
+- **The review sheet's frame is settled** (`ReviewSaveLayout.settled`,
+  written on the next run-loop turn): writing it inside the sheet's
+  presentation layout hung the main thread when Save Result was near the
+  top (watchdog kill, 2026-11-28).
 - **Track Game always asks for an estimate** (`PitchEntryFlow.showsEstimate`):
   zone tap = where it went, then the short panel (pitch type + called
   spot), Skip/Done open the result. Done sets the pitch's type; a spot
@@ -1309,8 +1343,6 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
 
 ## Known open items
 
-- **Cancelling the pitch composer leaves the previewed count on the main
-  screen.** Pre-existing, not caused by the count rework.
 - **`atBatPulse` re-renders the whole tracker every 0.8s** when no batter is
   selected. Real performance defect, not yet addressed.
 - `atBatCountCacheByBatter` is retained deliberately — it is not dead code.
@@ -1426,6 +1458,18 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
   (`secondsPerBase`, distance-based, slow out of and into the base) so a
   batter circling the bases never laps the runner ahead.
 
+- **The bases after each play sit in the middle of the feed card
+  (2026-11-28, `FeedBasesView`)**: the infield cropped from FieldImage2,
+  a dot per occupied base, read from the play's `moves` (every runner is
+  listed, held ones too - `GameFeedEvent.basesAfter`). Pinned beside the
+  board column so it's in the same place on every card.
+- **Base-running plays are fed (2026-11-28)**: steals, caught stealing,
+  pickoffs, advances and pinch runners become kind "runner" events
+  (`GameFeedRules.event(from: RunnerEvent ...)`, id `runner-<id>`),
+  merged with the pitches by time for the board, and they animate. No
+  rules change - the events rule limits fields, not kinds. Older follower
+  builds label them "In Play".
+
 ## A hit nobody placed (2026-11-25)
 
 - **Hit or Safe + a fair-ball tap puts the batter on 1st** without a base
@@ -1439,3 +1483,53 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
 - After an automatic placement, the first tap on that base confirms it
   instead of taking the batter off (`batterAutoPlaced`); later taps work
   as before. Non-forced runners are never guessed.
+
+## Pitch Replay in the feed (2026-11-27)
+
+- **An at-bat replayed on the coach's grid image, pitcher's view, for
+  feed followers** (user's call: this part is for the remote follower;
+  the coach's own at-bat replays from the pitch cards come next).
+  Rules: `PitchReplay.swift` (17 spots, result, at-bats, counts, filters,
+  feed facts); motion: `PitchReplayMotion.swift` (ported from the
+  approved prototype - its geometry and timing are the spec); screen:
+  `PitchReplayView.swift` (Core Graphics inside a Canvas). Grid image:
+  asset `PitchReplayGrid`, drawn unaltered. PitchMark only.
+- **Feed events now carry where the pitch went** (user approved
+  2026-11-27, reversing the old "no location" rule): `zone` (one of 17
+  ids), `hand` R/L, `result` (ReplayResult), `balls`/`strikes` BEFORE the
+  pitch, `atBat` (first pitch id). Still never the call, codes, key or
+  estimate - `zone` is read from `PitchEvent.location` only. Worked out on
+  the scorer's phone from every game pitch (`PitchReplayRules.feedFacts`),
+  so "my players" feeds still split at-bats right. **The rules must be
+  deployed before an app build that writes these, or every feed event
+  write is refused.** Deployed 2026-11-28.
+- The image as drawn is a RIGHT-handed batter (on screen right, "In" on
+  the right). A lefty mirrors the image and redraws each circle unmirrored
+  at its mirror spot - lettering is never reversed. Motion is computed
+  with the batter on the left (`motionX`) and mirrored back.
+- The recorded result decides bat and ball, never the location; the ball
+  always reaches the spot first. Contact puts the sweet spot exactly on
+  the ball at all 17 spots, both hands (a test checks it). Timeline ms
+  play at 1.75x: 171 ms flight, 686 ms glow, 857 ms pitch, 286 ms gap.
+- Count before = the previous pitch's stored count (the tracker's own,
+  with the coach's fixes), else `AtBatCountRules`. An at-bat ends on
+  `atBatEnd`, a ball in play, or another batter's pitch in between.
+- Sport isn't in the data: a Baseball/Softball picker on the screen,
+  remembered per phone (`pitchReplaySport`, softball first).
+- **In the feed card, the pitch plays inline** as a play arrives (and
+  the newest when the game opens), through the same auto-play as the
+  field animation: pitch first (`FeedPitchAnimationView`, after
+  `inlineSettle` 0.7 s so the row has opened), holds on its
+  ring, then the batted-ball animation if the play has one. The Pitch
+  button opens the whole at-bat; the sheet waits `sheetSettle` (0.55 s)
+  for its slide-up before the first pitch (user, 2026-11-28).
+- **The coach's cards have it too (2026-11-28, CardReplay.swift)**: a
+  Pitch button on every game pitch's card opens all of that batter's
+  at-bats in that game (AB 1, AB 2 ...), and the pitch just saved plays
+  inline on its card once (pitch, then batted ball). A card's pitch is
+  turned into the feed's own event (`CardReplayRules.feedEvent`), so it
+  plays what the follower sees. The card view (shared with Display)
+  reaches it only through the `pitchCardReplay` environment value, set by
+  `CardReplayPresenter` on the game tab - the Display never sets it.
+- `-UITestPitchReplay` (+ `-UITestPitchReplayLefty`,
+  `-UITestPitchReplayFrames` for stills before/at/after contact).

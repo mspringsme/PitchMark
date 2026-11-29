@@ -42,6 +42,10 @@ final class TrackerUIState: ObservableObject {
 
     @Published var didAutoDismissCodeSheetForLiveId: String? = nil
     @Published var uiConnected: Bool = false
+    /// A hand change to the count on the tracker (CountCorrection).
+    @Published var countCorrection: CountCorrection? = nil
+    /// The pitch just saved, played inline once on its card (CardReplay).
+    @Published var cardAutoPlayId: String? = nil
     /// The Key menu's Open Call Sheet (CallSheet.swift).
     @Published var showCallSheet: Bool = false
     @Published var showCodeAssignmentSheet: Bool = false

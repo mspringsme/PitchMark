@@ -51,7 +51,8 @@ final class TrackGameUITests: XCTestCase {
 
         let ball = app.buttons["Ball"].firstMatch
         XCTAssertTrue(ball.waitForExistence(timeout: 5))
-        ball.tap()
+        // A Ball spot starts with Ball on (2026-11-28).
+        if !ball.isSelected { ball.tap() }
         XCTAssertTrue(save.isEnabled)
         save.tap()
         let confirm = app.buttons["Save"]

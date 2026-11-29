@@ -37,6 +37,14 @@ struct TrackerSelectionMemory: Codable, Equatable {
 
     var side: GameSide { GameSide(rawValue: pitchingSide) ?? .home }
 
+    /// The side a game reopens on - Away only if the game still has an away
+    /// team. Opening from Home and relaunching into an open game both use
+    /// it; the relaunch path used to skip it and always came back on Home
+    /// (2026-11-28: Hawks were pitching, the relaunch showed Reds).
+    func restoredSide(hasAwayTeam: Bool) -> GameSide {
+        side == .away && hasAwayTeam ? .away : .home
+    }
+
     func pitcherId(for side: GameSide) -> String? { sides[side.rawValue]?.pitcherId }
 
     func batterId(for side: GameSide) -> UUID? {

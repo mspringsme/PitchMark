@@ -37,6 +37,8 @@ private struct SettingsGameSummarySheetView: View {
     private var strikeSwinging: Int { stats.strikeSwingingCount }
     private var foulCount: Int { stats.foulCount }
     private var walks: Int { stats.walkCount }
+    private var hitByPitch: Int { stats.hitByPitchCount }
+    private var strikeouts: Int { stats.strikeoutCount }
     private var hits: Int { stats.hitCount }
     private var wildPitches: Int { stats.wildPitchCount }
     private var passedBalls: Int { stats.passedBallCount }
@@ -94,7 +96,9 @@ private struct SettingsGameSummarySheetView: View {
         Strike Looking: \(strikeLooking)
         Strike Swinging: \(strikeSwinging)
         Foul: \(foulCount)
+        Strikeouts: \(strikeouts)
         Walks: \(walks)
+        Hit By Pitch: \(hitByPitch)
         Hits: \(hits)
         Wild Pitches: \(wildPitches)
         Passed Balls: \(passedBalls)
@@ -159,7 +163,9 @@ private struct SettingsGameSummarySheetView: View {
                 summaryRow("Strike Looking", "\(strikeLooking)")
                 summaryRow("Strike Swinging", "\(strikeSwinging)")
                 summaryRow("Foul", "\(foulCount)")
+                summaryRow("Strikeouts", "\(strikeouts)")
                 summaryRow("Walks", "\(walks)")
+                summaryRow("Hit By Pitch", "\(hitByPitch)")
                 summaryRow("Hits", "\(hits)")
                 summaryRow("Wild Pitches", "\(wildPitches)")
                 summaryRow("Passed Balls", "\(passedBalls)")
@@ -288,7 +294,9 @@ private struct SettingsGameSummarySheetView: View {
                 summaryRow("Strike Looking", "\(strikeLooking)")
                 summaryRow("Strike Swinging", "\(strikeSwinging)")
                 summaryRow("Foul", "\(foulCount)")
+                summaryRow("Strikeouts", "\(strikeouts)")
                 summaryRow("Walks", "\(walks)")
+                summaryRow("Hit By Pitch", "\(hitByPitch)")
                 summaryRow("Hits", "\(hits)")
                 summaryRow("Wild Pitches", "\(wildPitches)")
                 summaryRow("Passed Balls", "\(passedBalls)")
@@ -5085,6 +5093,10 @@ struct PitcherStatsSheetView: View {
         return filteredEvents.filter(eventCountsAsHit).count
     }
 
+    private var hitByPitchCount: Int {
+        filteredEvents.filter(PitchStatsCalculator.isHitByPitch).count
+    }
+
     private func eventCountsAsHit(_ event: PitchEvent) -> Bool {
         pitchEventIsCreditedHit(event)
     }
@@ -6175,6 +6187,7 @@ struct PitcherStatsSheetView: View {
 
             HStack(spacing: 12) {
                 statCard(title: "Walks", value: "\(walkCount)")
+                statCard(title: "HBP", value: "\(hitByPitchCount)")
                 statCard(title: "Hits", value: "\(hitCount)")
                 statCard(title: "Wild", value: "\(wildPitchCount)")
                 statCard(title: "Passed", value: "\(passedBallCount)")

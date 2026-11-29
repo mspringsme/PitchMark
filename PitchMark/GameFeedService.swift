@@ -106,7 +106,11 @@ extension GameFeedEvent {
                   theirScore: data["theirScore"] as? Int, outs: data["outs"] as? Int,
                   spotX: data["spotX"] as? Double, spotY: data["spotY"] as? Double,
                   ballType: data["ballType"] as? String,
-                  moves: (data["moves"] as? [[String: Any]] ?? []).compactMap(FeedMove.init(data:)))
+                  moves: (data["moves"] as? [[String: Any]] ?? []).compactMap(FeedMove.init(data:)),
+                  zone: data["zone"] as? String, hand: data["hand"] as? String,
+                  replayResult: data["result"] as? String,
+                  balls: data["balls"] as? Int, strikes: data["strikes"] as? Int,
+                  atBat: data["atBat"] as? String)
     }
 }
 
@@ -457,6 +461,9 @@ final class GameFeedWriter: ObservableObject {
         var batting: String = ""
         var ourName: String = ""
         var theirName: String = ""
+        /// Base-running plays between pitches (steals, pickoffs...), fed
+        /// too (2026-11-28).
+        var runnerEvents: [RunnerEvent] = []
     }
 
     func sync(_ state: GameState) {
@@ -468,25 +475,10 @@ final class GameFeedWriter: ObservableObject {
         let now = GameFeedRules.Situation(inning: state.inning, half: state.half,
                                           batting: state.batting.isEmpty ? nil : state.batting,
                                           ourScore: state.ourScore, theirScore: state.theirScore, outs: state.outs)
-        // Each pitch keeps the board from when this phone first saw it;
-        // `boards` then floors it by the pitch before (GameFeedRules).
-        let ordered = state.pitches.filter { ($0.id ?? "").isEmpty == false }.sorted { $0.timestamp < $1.timestamp }
-        var seen: [(id: String, situation: GameFeedRules.Situation, outsMade: Int, runs: Int)] = []
-        for pitch in ordered {
-            let id = pitch.id ?? ""
-            let place = placeById[id] ?? now
-            placeById[id] = place
-            seen.append((id, place, GameFeedRules.outsMade(by: pitch), pitch.play?.runs ?? 0))
-        }
-        let boards = GameFeedRules.boards(seen, ourName: state.ourName)
-        var wanted: [GameFeedEvent] = []
-        for pitch in ordered {
-            guard let id = pitch.id, let board = boards[id],
-                  GameFeedRules.shares(pitch, scope: feed.scope, myHitterIds: mine) else { continue }
-            let name = pitch.opponentBatterId.flatMap { state.names[$0] }
-            wanted.append(GameFeedRules.event(from: pitch, id: id, situation: board,
-                                              batterName: name, showLastNames: feed.showLastNames))
-        }
+        let wanted = GameFeedRules.wanted(pitches: state.pitches, runners: state.runnerEvents, now: now,
+                                          places: &placeById, scope: feed.scope, myHitterIds: mine,
+                                          names: state.names, showLastNames: feed.showLastNames,
+                                          ourName: state.ourName)
         let diff = GameFeedRules.diff(current: written, wanted: wanted, lastWantedIds: lastWantedIds)
         lastWantedIds = Set(wanted.map(\.id))
         if !diff.write.isEmpty || !diff.delete.isEmpty {

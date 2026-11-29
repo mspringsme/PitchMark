@@ -81,12 +81,32 @@ struct GameFeedEvent: Equatable, Identifiable {
     /// grounder, line, fly, pop, bunt, hr
     var ballType: String? = nil
     var moves: [FeedMove] = []
+    /// Pitch Replay (2026-11-27, user approved sharing where the pitch
+    /// went): the grid spot it went to (`ReplayLocation.id`), the batter's
+    /// hand ("R"/"L"), the recorded result (`ReplayResult`), the count
+    /// before it and its at-bat (first pitch's id). Never the call.
+    var zone: String? = nil
+    var hand: String? = nil
+    var replayResult: String? = nil
+    var balls: Int? = nil
+    var strikes: Int? = nil
+    var atBat: String? = nil
 
     /// The only fields a feed event may carry. The rules allow exactly
     /// these; adding one means changing both.
     static let allowedKeys: Set<String> = ["at", "inning", "half", "batter", "jersey", "kind", "text", "runs", "detail",
                                            "batting", "ourScore", "theirScore", "outs",
-                                           "spotX", "spotY", "ballType", "moves", "updatedAt"]
+                                           "spotX", "spotY", "ballType", "moves",
+                                           "zone", "hand", "result", "balls", "strikes", "atBat", "updatedAt"]
+
+    /// The bases with a runner on them after this play (2026-11-28), for
+    /// the card's small field. Every play lists every runner, the ones who
+    /// held too, so a play with runners always says where they are. Nil on
+    /// plays written before that (no moves, no replay facts).
+    var basesAfter: [Int]? {
+        guard !moves.isEmpty || zone != nil || kind == "runner" else { return nil }
+        return Array(Set(moves.map(\.to).filter { (1...3).contains($0) })).sorted()
+    }
 
     /// "Smith #26", "#26" for a number-only player, or just the name.
     var batterLabel: String {
@@ -108,6 +128,7 @@ struct GameFeedEvent: Equatable, Identifiable {
         case "strikeout": return "Strikeout"
         case "hbp": return "Hit by Pitch"
         case "run": return "Run"
+        case "runner": return "Base Running"
         default: return "In Play"
         }
     }
@@ -151,6 +172,14 @@ struct GameFeedEvent: Equatable, Identifiable {
         if let spotX, let spotY { data["spotX"] = spotX; data["spotY"] = spotY }
         if let ballType { data["ballType"] = ballType }
         if !moves.isEmpty { data["moves"] = moves.map(\.firestoreData) }
+        if let zone, let hand, let replayResult, let balls, let strikes, let atBat {
+            data["zone"] = zone
+            data["hand"] = hand
+            data["result"] = replayResult
+            data["balls"] = balls
+            data["strikes"] = strikes
+            data["atBat"] = atBat
+        }
         return data
     }
 }
@@ -289,7 +318,8 @@ enum GameFeedRules {
     }
 
     static func event(from pitch: PitchEvent, id: String, situation: Situation,
-                      batterName: String?, showLastNames: Bool) -> GameFeedEvent {
+                      batterName: String?, showLastNames: Bool,
+                      replay: FeedReplayFacts? = nil) -> GameFeedEvent {
         let inning = situation.inning, half = situation.half
         let result = outcome(of: pitch)
         let number = (pitch.opponentJersey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -304,7 +334,9 @@ enum GameFeedRules {
             ourScore: situation.ourScore, theirScore: situation.theirScore, outs: situation.outs,
             spotX: spot(for: pitch)?.x, spotY: spot(for: pitch)?.y,
             ballType: ballType(of: pitch),
-            moves: moves(of: pitch)
+            moves: moves(of: pitch),
+            zone: replay?.zone, hand: replay?.hand, replayResult: replay?.result,
+            balls: replay?.balls, strikes: replay?.strikes, atBat: replay?.atBat
         )
     }
 
@@ -352,6 +384,95 @@ enum GameFeedRules {
     /// names or ids. 1-3 bases, 4 scored, -1 out. Runners who stayed put
     /// are listed too, from == to, so the animation draws everyone who was
     /// on base (2026-11-25, user: a runner holding 2nd vanished).
+    /// A base-running play between pitches (steal, caught stealing, pick
+    /// off, advance, pinch runner) as a feed event, 2026-11-28. Kind
+    /// "runner"; the runner is named like a batter (first name unless last
+    /// names are on); every runner on base is in `moves`.
+    static func event(from runner: RunnerEvent, id: String, situation: Situation,
+                      runnerName: String?, showLastNames: Bool) -> GameFeedEvent {
+        let label = runner.runner.label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let jersey = label.hasPrefix("#") ? String(label.dropFirst()) : nil
+        let name = displayName(runnerName ?? (jersey == nil ? label : nil), jersey: jersey, showLastNames: showLastNames)
+        let kind = runner.kindValue
+        let text: String = {
+            switch kind {
+            case .stolenBase?: return runner.to == Base.scored ? "Steals home" : "Steals \(Base.name(runner.to))"
+            case .caughtStealing?: return "Caught stealing at \(Base.name(runner.from))"
+            case .pickedOff?: return "Picked off at \(Base.name(runner.from))"
+            case .advanced?: return runner.to == Base.scored ? "Scores" : "To \(Base.name(runner.to))"
+            case .substitution?: return "Pinch runner at \(Base.name(runner.from))"
+            case nil: return "Base running"
+            }
+        }()
+        var moves = [FeedMove(from: runner.from, to: runner.to)]
+        for base in runner.basesBefore.occupiedBases where base != runner.from {
+            moves.append(FeedMove(from: base, to: base))
+        }
+        return GameFeedEvent(
+            id: id, at: runner.timestamp, inning: situation.inning, half: situation.half,
+            batter: name, jersey: jersey.map { String($0.prefix(4)) },
+            kind: "runner", text: text, runs: runner.to == Base.scored ? 1 : 0, detail: [text],
+            batting: situation.batting, ourScore: situation.ourScore, theirScore: situation.theirScore,
+            outs: situation.outs,
+            moves: Array(moves.sorted { $0.from < $1.from }.prefix(maxMoves))
+        )
+    }
+
+    /// A runner event's feed id - apart from pitch ids.
+    static func runnerFeedId(_ runner: RunnerEvent) -> String { "runner-\(runner.id)" }
+
+    /// Every play a feed wants right now: the game's pitches and its
+    /// base-running plays, in the order they happened, each with the board
+    /// from when this phone first saw it (`places`, kept between syncs)
+    /// floored by the play before (`boards`). Pulled out of
+    /// GameFeedWriter.sync (2026-11-28) so it can be tested.
+    static func wanted(pitches: [PitchEvent], runners: [RunnerEvent], now: Situation,
+                       places: inout [String: Situation], scope: GameFeedScope, myHitterIds: Set<String>,
+                       names: [String: String], showLastNames: Bool, ourName: String) -> [GameFeedEvent] {
+        let ordered = pitches.filter { ($0.id ?? "").isEmpty == false }.sorted { $0.timestamp < $1.timestamp }
+        let runners = runners.filter { !$0.id.isEmpty }
+        var timeline: [(id: String, at: Date, outsMade: Int, runs: Int)] = ordered.map {
+            ($0.id ?? "", $0.timestamp, outsMade(by: $0), $0.play?.runs ?? 0)
+        }
+        timeline += runners.map {
+            (runnerFeedId($0), $0.timestamp, $0.to == Base.out ? 1 : 0, $0.to == Base.scored ? 1 : 0)
+        }
+        timeline.sort { $0.at == $1.at ? $0.id < $1.id : $0.at < $1.at }
+        var seen: [(id: String, situation: Situation, outsMade: Int, runs: Int)] = []
+        for item in timeline {
+            let place = places[item.id] ?? now
+            places[item.id] = place
+            seen.append((item.id, place, item.outsMade, item.runs))
+        }
+        let boards = boards(seen, ourName: ourName)
+        // Pitch Replay facts, from the whole game so at-bats split right.
+        let replay = PitchReplayRules.feedFacts(gamePitches: ordered)
+        var wanted: [GameFeedEvent] = []
+        for pitch in ordered {
+            guard let id = pitch.id, let board = boards[id],
+                  shares(pitch, scope: scope, myHitterIds: myHitterIds) else { continue }
+            let name = pitch.opponentBatterId.flatMap { names[$0] }
+            wanted.append(event(from: pitch, id: id, situation: board, batterName: name,
+                                showLastNames: showLastNames, replay: replay[id]))
+        }
+        for runner in runners {
+            let id = runnerFeedId(runner)
+            guard let board = boards[id], shares(runner, scope: scope, myHitterIds: myHitterIds) else { continue }
+            wanted.append(event(from: runner, id: id, situation: board,
+                                runnerName: names[runner.runner.id], showLastNames: showLastNames))
+        }
+        return wanted
+    }
+
+    /// Whether a feed shares a base-running play: everything, or a runner
+    /// who is one of the scorer's own players.
+    static func shares(_ runner: RunnerEvent, scope: GameFeedScope, myHitterIds: Set<String>) -> Bool {
+        switch scope {
+        case .everything: return true
+        case .myPlayers: return runner.runner.hitterId.map(myHitterIds.contains) ?? false
+        }
+    }
+
     static func moves(of pitch: PitchEvent) -> [FeedMove] {
         var result = (pitch.play?.moves ?? []).map { FeedMove(from: $0.from, to: $0.to) }
         for base in pitch.basesBefore?.occupiedBases ?? [] where !result.contains(where: { $0.from == base }) {

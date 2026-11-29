@@ -101,7 +101,7 @@ struct PlayAnimationPlan: Equatable {
 
     /// Nil when the play isn't animated: balls, strikes and fouls stay text.
     static func make(for event: GameFeedEvent) -> PlayAnimationPlan? {
-        guard ["hit", "out", "run", "walk", "strikeout", "hbp", "inPlay"].contains(event.kind) else { return nil }
+        guard ["hit", "out", "run", "walk", "strikeout", "hbp", "inPlay", "runner"].contains(event.kind) else { return nil }
         var ball: Ball? = nil
         if let x = event.spotX, let y = event.spotY, let type = event.ballType.flatMap(PlayBallType.init(rawValue:)) {
             ball = Ball(type: type, spot: CGPoint(x: x, y: y), duration: ballDuration(type))

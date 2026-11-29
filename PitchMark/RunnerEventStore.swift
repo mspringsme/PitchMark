@@ -156,6 +156,31 @@ enum RunnerEventStore {
     }
 
     /// A hitter's runner history, for stats.
+    /// A coach's own games' runner copies (users/{uid}/games/{gid}/...),
+    /// for team stats - every runner, linked or not.
+    static func loadForGames(ownerUid: String?, gameIds: [String], completion: @escaping ([RunnerEvent]) -> Void) {
+        guard let ownerUid = nonEmpty(ownerUid) else { completion([]); return }
+        let ids = Array(Set(gameIds.filter { !$0.isEmpty }))
+        guard !ids.isEmpty else { completion([]); return }
+        let group = DispatchGroup()
+        var collected: [String: RunnerEvent] = [:]
+        let lock = NSLock()
+        for gameId in ids {
+            group.enter()
+            db.collection("users").document(ownerUid).collection("games").document(gameId)
+                .collection(collection).getDocuments { snapshot, error in
+                    if let error { debugLog("❌ load game runnerEvents failed:", error.localizedDescription) }
+                    var events = snapshot?.documents.compactMap { decode($0.data()) } ?? []
+                    for i in events.indices where events[i].gameId == nil { events[i].gameId = gameId }
+                    lock.lock()
+                    for event in events { collected[event.id] = event }
+                    lock.unlock()
+                    group.leave()
+                }
+        }
+        group.notify(queue: .main) { completion(Array(collected.values)) }
+    }
+
     static func loadForHitters(_ hitterIds: [String], completion: @escaping ([RunnerEvent]) -> Void) {
         let ids = Array(Set(hitterIds.filter { !$0.isEmpty }))
         guard !ids.isEmpty else { completion([]); return }

@@ -204,15 +204,8 @@ final class CountDraftTests: XCTestCase {
         XCTAssertEqual(draft.resolved(Facts()), count(3, 1), "tapping the filled value steps down by one")
     }
 
-    /// Rule 19: Refresh goes back to 0-0 with no correction.
-    func testRefreshResetsToStart() {
-        var draft = CountDraft()
-        draft.open(seed: count(2, 2))
-        draft.tapBall(1, facts: Facts())
-        draft.resetToStart()
-        XCTAssertEqual(draft.resolved(Facts()), .start)
-        XCTAssertNil(draft.manualOverride)
-    }
+    // Rule 19 (Refresh goes back to 0-0) was reversed 2026-11-28 (user's
+    // call): Refresh clears the picks and never the count.
 
     /// Rule 20: the count is published while the sheet is open; tearing it
     /// down - when the shown count falls back to the stale pre-pitch seed -

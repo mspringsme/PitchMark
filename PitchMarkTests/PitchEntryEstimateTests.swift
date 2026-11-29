@@ -19,20 +19,12 @@ final class PitchEntryEstimateTests: XCTestCase {
         XCTAssertEqual(PitchEntryFlow.trackedPitch(chip: " Curve "), "Curve")
     }
 
-    // (2) The estimate shows for every Track Game pitch and a Catcher call,
-    // never for another Call Pitches pitch.
+    // (2) The estimate shows for every Track Game pitch, never in Call
+    // Pitches - a Catcher call's estimate was removed 2026-11-28 (user's
+    // call; see CountCorrectionTests 5).
     func testWhenTheEstimateShows() {
-        XCTAssertTrue(PitchEntryFlow.showsEstimate(mode: .scout, callPitch: "Curve"))
-        XCTAssertTrue(PitchEntryFlow.showsEstimate(mode: .scout, callPitch: PitchEvent.unknownPitch))
-        XCTAssertTrue(PitchEntryFlow.showsEstimate(mode: .coach, callPitch: "Catcher"))
-        XCTAssertFalse(PitchEntryFlow.showsEstimate(mode: .coach, callPitch: "Curve"))
-    }
-
-    // (3) Done needs a spot for the catcher's estimate, not in Track Game.
-    func testDoneNeedsASpotOnlyForTheCatcher() {
-        XCTAssertFalse(PitchEntryFlow.estimateCanFinish(mode: .coach, draftLocation: nil))
-        XCTAssertTrue(PitchEntryFlow.estimateCanFinish(mode: .coach, draftLocation: "Strike Up"))
-        XCTAssertTrue(PitchEntryFlow.estimateCanFinish(mode: .scout, draftLocation: nil))
+        XCTAssertTrue(PitchEntryFlow.showsEstimate(mode: .scout))
+        XCTAssertFalse(PitchEntryFlow.showsEstimate(mode: .coach))
     }
 
     // (4) Tapping the picked chip deselects it.

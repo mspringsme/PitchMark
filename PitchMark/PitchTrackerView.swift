@@ -280,7 +280,8 @@ struct PitchTrackerView: View {
                                         names: names, ourScore: us, theirScore: them, outs: outs,
                                         batting: sideLabel(for: activeSide == .home ? .away : .home, maxLength: 30),
                                         ourName: sideLabel(for: .home, maxLength: 30),
-                                        theirName: sideLabel(for: .away, maxLength: 30))
+                                        theirName: sideLabel(for: .away, maxLength: 30),
+                                        runnerEvents: ui.gameRunnerEvents)
     }
 
     /// The open game right now, for Moments' game caption
@@ -4267,9 +4268,8 @@ struct PitchTrackerView: View {
         currentTrackingMode = games.first(where: { $0.id == gameId })?.trackingMode ?? .coach
         // Back on whichever side was pitching when this game was left
         // (TrackerSelectionMemory) - Away only if the game still has one.
-        let rememberedSide = TrackerSelectionMemory.load(gameId: gameId).side
         let hasAwayTeam = !(games.first(where: { $0.id == gameId })?.awayTeamId ?? "").isEmpty
-        activeSide = (rememberedSide == .away && hasAwayTeam) ? .away : .home
+        activeSide = TrackerSelectionMemory.load(gameId: gameId).restoredSide(hasAwayTeam: hasAwayTeam)
         selectedHitterId = nil
         // Was an unconditional reset, which is what made the At Bat scroll
         // stop scoping to the batting side after reopening a game.
@@ -4530,7 +4530,9 @@ struct PitchTrackerView: View {
         intBinding(
             get: { balls },
             set: { newValue in
-                updateCount(AtBatCount(balls: newValue, strikes: strikes))
+                let next = AtBatCount(balls: newValue, strikes: strikes)
+                rememberCountCorrection(next)
+                updateCount(next)
             }
         )
     }
@@ -4539,7 +4541,9 @@ struct PitchTrackerView: View {
         intBinding(
             get: { strikes },
             set: { newValue in
-                updateCount(AtBatCount(balls: balls, strikes: newValue))
+                let next = AtBatCount(balls: balls, strikes: newValue)
+                rememberCountCorrection(next)
+                updateCount(next)
             }
         )
     }
@@ -4552,6 +4556,29 @@ struct PitchTrackerView: View {
     /// snapshot was free to overwrite a change this device had just made. Routing
     /// everything through here means the local stamp and revision can never be
     /// skipped, and the redundant per-field writes are gone.
+    /// The coach set the count by hand: the batter's next pitch starts from
+    /// it, not from their last saved pitch (CountCorrection).
+    private func rememberCountCorrection(_ count: AtBatCount) {
+        let jersey = jerseyCells.first(where: { $0.id == selectedBatterId })?.jerseyNumber
+        guard let key = atBatCountKey(batterId: selectedBatterId?.uuidString, jersey: jersey) else {
+            ui.countCorrection = nil
+            return
+        }
+        let latest = CountCorrection.latestPitch(batterId: selectedBatterId?.uuidString, jersey: jersey,
+                                                 in: isGame ? gamePitchEvents : pitchEvents)
+        ui.countCorrection = CountCorrection(batterKey: key, afterPitchAt: latest?.timestamp, count: count)
+    }
+
+    /// The hand correction, if it still holds for the selected batter.
+    private var activeCountCorrection: AtBatCount? {
+        guard let correction = ui.countCorrection else { return nil }
+        let jersey = jerseyCells.first(where: { $0.id == selectedBatterId })?.jerseyNumber
+        let latest = CountCorrection.latestPitch(batterId: selectedBatterId?.uuidString, jersey: jersey,
+                                                 in: isGame ? gamePitchEvents : pitchEvents)
+        return correction.applies(batterKey: atBatCountKey(batterId: selectedBatterId?.uuidString, jersey: jersey),
+                                  latestPitchAt: latest?.timestamp)
+    }
+
     private func updateCount(_ next: AtBatCount) {
         guard balls != next.balls || strikes != next.strikes else { return }
         balls = next.balls
@@ -5598,6 +5625,9 @@ struct PitchTrackerView: View {
                 // Clear of the sheet's ✕.
                 topControlsTrailingInset: 44
             )
+                // Its own presenter: the replay opens over this sheet
+                // instead of waiting for it to close.
+                .modifier(CardReplayPresenter(autoPlayId: $ui.cardAutoPlayId))
                 .ignoresSafeArea()
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
@@ -6338,9 +6368,8 @@ struct PitchTrackerView: View {
     /// The call the estimate panel is about: a Catcher call with its real
     /// spot, or any Track Game pitch (PitchEntryFlow.showsEstimate).
     private var estimateCall: PitchCall? {
-        if let catcherRealCall { return catcherRealCall }
-        guard practiceSession == nil, currentTrackingMode == .scout, isRecordingResult,
-              let calledPitch, PitchEntryFlow.showsEstimate(mode: currentTrackingMode, callPitch: calledPitch.pitch)
+        guard practiceSession == nil, PitchEntryFlow.showsEstimate(mode: currentTrackingMode), isRecordingResult,
+              let calledPitch
         else { return nil }
         return calledPitch
     }
@@ -6363,8 +6392,7 @@ struct PitchTrackerView: View {
             resultCall: call,
             draftPitch: ui.catcherEstimateDraftPitch,
             draftLocation: ui.catcherEstimateDraftLocation,
-            canFinish: PitchEntryFlow.estimateCanFinish(mode: currentTrackingMode,
-                                                        draftLocation: ui.catcherEstimateDraftLocation),
+            canFinish: true,
             // Reset starts the pitch over, like the zone's Reset: clears the
             // call and closes the panel (user's call, 2026-11-21).
             onReset: { resetPitchSelection() },
@@ -6388,14 +6416,7 @@ struct PitchTrackerView: View {
                     expandCalledPitchComposerToLarge()
                     return
                 }
-                guard let location = catcherEstimateDraftLocation else { return }
-                let isStrike = location.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("Strike ")
-                catcherEstimate = PitchCall(
-                    pitch: catcherEstimateDraftPitch,
-                    location: location,
-                    isStrike: isStrike,
-                    codes: []
-                )
+                // Call Pitches never shows the estimate (PitchEntryFlow.showsEstimate).
                 catcherEstimateDismissed = true
                 expandCalledPitchComposerToLarge()
             }
@@ -9106,6 +9127,8 @@ struct PitchTrackerView: View {
             return (raw?.isEmpty == false) ? raw! : UUID().uuidString
         }()
         eventToPersist.id = resolvedEventId
+        // Its card plays the pitch inline once (CardReplay.swift).
+        if isGame { ui.cardAutoPlayId = resolvedEventId }
         let fallbackBatterId = selectedBatterId?.uuidString
         let fallbackJersey = jerseyCells.first(where: { $0.id == selectedBatterId })?.jerseyNumber ?? selectedBatterJersey
         if eventToPersist.opponentBatterId == nil {
@@ -10566,6 +10589,9 @@ struct PitchTrackerView: View {
                 // seeding - this restore can land after the coach has
                 // already linked a batter this launch.
                 self.mergeHitterLinks(from: game)
+                // Back on the side that was pitching, as chooseGame does.
+                self.activeSide = TrackerSelectionMemory.load(gameId: gid)
+                    .restoredSide(hasAwayTeam: !(game.awayTeamId ?? "").isEmpty)
                 self.loadSideContext(for: game)
 
                 self.pendingRestoreGameId = nil
@@ -10870,6 +10896,7 @@ struct PitchTrackerView: View {
             allPitchEvents: isGame ? gamePitchEvents : pitchEvents,
             suggestedCountSeed: selectedBatterKey.flatMap { atBatCountCacheByBatter[$0] },
             currentCountSeed: (balls: balls, strikes: strikes),
+            handCorrection: activeCountCorrection,
             onCountChanged: { newBalls, newStrikes in
                 syncCountFromComposer(balls: newBalls, strikes: newStrikes)
             },
@@ -11047,18 +11074,13 @@ struct PitchTrackerView: View {
     private var foulCount: Int { summaryStats.foulCount }
     private var summaryWildPitchCount: Int { summaryStats.wildPitchCount }
     private var summaryPassedBallCount: Int { summaryStats.passedBallCount }
-    private var summaryWalkCount: Int {
-        if gameSummaryPitcherId == nil {
-            return max(0, walks)
-        }
-        return summaryStats.walkCount
-    }
-    private var summaryHitCount: Int {
-        if gameSummaryPitcherId == nil {
-            return max(0, hits)
-        }
-        return summaryStats.hitCount
-    }
+    // From the saved pitches, like every other number on the summary - the
+    // scoreboard's walks/hits counters only move with the board and could
+    // disagree with the pitches (2026-11-28).
+    private var summaryWalkCount: Int { summaryStats.walkCount }
+    private var summaryHitCount: Int { summaryStats.hitCount }
+    private var summaryHitByPitchCount: Int { summaryStats.hitByPitchCount }
+    private var summaryStrikeoutCount: Int { summaryStats.strikeoutCount }
     private var summaryPitchBreakdown: [(pitch: String, count: Int)] {
         summaryStats.pitchBreakdown.map { (pitch: $0.name, count: $0.count) }
     }
@@ -11135,7 +11157,9 @@ struct PitchTrackerView: View {
         - Strike Looking: \(summaryStrikeLookingCount)
         - Strike Swinging: \(summaryStrikeSwingingCount)
         - Foul: \(foulCount)
+        - Strikeouts: \(summaryStrikeoutCount)
         - Walks: \(summaryWalkCount)
+        - Hit By Pitch: \(summaryHitByPitchCount)
         - Hits: \(summaryHitCount)
         - Wild Pitches: \(summaryWildPitchCount)
         - Passed Balls: \(summaryPassedBallCount)
@@ -11253,7 +11277,9 @@ struct PitchTrackerView: View {
                 summaryMetricRow(title: "Strike Looking", value: "\(summaryStrikeLookingCount)")
                 summaryMetricRow(title: "Strike Swinging", value: "\(summaryStrikeSwingingCount)")
                 summaryMetricRow(title: "Foul", value: "\(foulCount)")
+                summaryMetricRow(title: "Strikeouts", value: "\(summaryStrikeoutCount)")
                 summaryMetricRow(title: "Walks", value: "\(summaryWalkCount)")
+                summaryMetricRow(title: "Hit By Pitch", value: "\(summaryHitByPitchCount)")
                 summaryMetricRow(title: "Hits", value: "\(summaryHitCount)")
                 summaryMetricRow(title: "Wild Pitches", value: "\(summaryWildPitchCount)")
                 summaryMetricRow(title: "Passed Balls", value: "\(summaryPassedBallCount)")
@@ -11431,7 +11457,9 @@ struct PitchTrackerView: View {
                 summaryMetricRow(title: "Strike Looking", value: "\(summaryStrikeLookingCount)")
                 summaryMetricRow(title: "Strike Swinging", value: "\(summaryStrikeSwingingCount)")
                 summaryMetricRow(title: "Foul", value: "\(foulCount)")
+                summaryMetricRow(title: "Strikeouts", value: "\(summaryStrikeoutCount)")
                 summaryMetricRow(title: "Walks", value: "\(summaryWalkCount)")
+                summaryMetricRow(title: "Hit By Pitch", value: "\(summaryHitByPitchCount)")
                 summaryMetricRow(title: "Hits", value: "\(summaryHitCount)")
                 summaryMetricRow(title: "Wild Pitches", value: "\(summaryWildPitchCount)")
                 summaryMetricRow(title: "Passed Balls", value: "\(summaryPassedBallCount)")
@@ -11846,11 +11874,12 @@ struct PitchTrackerView: View {
                 handlePendingResultChange(newValue)
             }
             .onChange(of: catcherRealCall?.location) { _, newValue in
+                // A Catcher call's tap is where the pitch went: no estimate
+                // (removed 2026-11-28, user's call), straight to the result.
                 guard newValue != nil else { return }
-                catcherEstimateDismissed = false
                 catcherEstimate = nil
-                catcherEstimateDraftPitch = "Catcher"
-                catcherEstimateDraftLocation = nil
+                catcherEstimateDismissed = true
+                expandCalledPitchComposerToLarge()
             }
             .onChange(of: selectedTemplate?.id) { _, newValue in
                 guard !isRestoringState else { return }
@@ -12341,6 +12370,8 @@ struct PitchTrackerView: View {
                     onPlayerSaved: { teamId, updated in lineupPlayerSaved(teamId: teamId, updated: updated) }
                 ))
                 .environmentObject(authManager)
+                // The Pitch cards row's replay opens over this sheet.
+                .modifier(CardReplayPresenter(autoPlayId: $ui.cardAutoPlayId))
                 .padding(.horizontal)
                 .padding(.top)
                 .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -12608,6 +12639,8 @@ struct PitchTrackerView: View {
         // own share action and iOS's share-sheet recents.
         return TabView(selection: $activeHomeArea) {
             gamesTabContent
+                // Pitch replay on every card in the game tab (CardReplay.swift).
+                .modifier(CardReplayPresenter(autoPlayId: $ui.cardAutoPlayId))
                 .modifier(CallSheetPresenter(
                     isPresented: $ui.showCallSheet,
                     pitchKeys: visibleTemplates,
@@ -12618,7 +12651,8 @@ struct PitchTrackerView: View {
                 .modifier(GameFeedWriterHook(clip: gameClipContext, state: { gameFeedState },
                                              // Only built while this phone writes a feed.
                                              signature: GameFeedWriter.shared.feed == nil ? ""
-                                                : GameFeedWriterHook.signature(gamePitchEvents, inning: inning, us: us, them: them)
+                                                : GameFeedWriterHook.signature(gamePitchEvents, inning: inning, us: us, them: them,
+                                                                               runners: ui.gameRunnerEvents)
                                                     + "|\(outs)|\(activeSide == .home ? 0 : 1)"))
                 .tabItem { Label(HomeArea.games.title, systemImage: HomeArea.games.systemImage) }
                 .tag(HomeArea.games)

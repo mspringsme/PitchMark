@@ -22,7 +22,8 @@ final class CardsSheetUITests: XCTestCase {
         app.buttons["Ball Up"].firstMatch.tap()
         let ball = app.buttons["Ball"].firstMatch
         XCTAssertTrue(ball.waitForExistence(timeout: 8))
-        ball.tap()
+        // A Ball spot starts with Ball on (2026-11-28).
+        if !ball.isSelected { ball.tap() }
         app.buttons["result.save"].tap()
         if app.buttons["Save"].waitForExistence(timeout: 3) { app.buttons["Save"].tap() }
         let cards = app.buttons["Cards"].firstMatch
