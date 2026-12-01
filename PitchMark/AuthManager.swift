@@ -798,6 +798,8 @@ class AuthManager: ObservableObject {
     }
 
     func signOut() {
+        // Home's Last / Live tile forgets the old account's games list.
+        Self.postGamesLoad("reset")
         let uid = Auth.auth().currentUser?.uid ?? ""
         let defaults = UserDefaults.standard
         let localDeviceId = defaults.string(forKey: "deviceSessionId") ?? ""
@@ -1253,17 +1255,7 @@ class AuthManager: ObservableObject {
                 group.leave()
             }
 
-        group.enter()
-        db.collection("pitchers")
-            .whereField("sharedWith", arrayContains: user.uid)
-            .getDocuments { snapshot, error in
-                if let error = error {
-                    debugLog("❌ loadPitchers (shared) error:", error.localizedDescription)
-                } else {
-                    docs.append(contentsOf: snapshot?.documents ?? [])
-                }
-                group.leave()
-            }
+        // Only this coach's own: pitcher sharing was removed (2026-11-30).
 
         group.notify(queue: .main) {
             Task { @MainActor in
@@ -1370,166 +1362,6 @@ class AuthManager: ObservableObject {
         return output
     }
 
-    /// How long a pitcher invite link stays redeemable. Deliberately *not*
-    /// `LiveGameService.sessionLifetime` (4h): that is tuned for a game in
-    /// progress, while sharing a pitcher is a season-scale relationship and a
-    /// link mailed to a parent has to survive the weekend.
-    static let pitcherInviteLifetime: TimeInterval = 14 * 24 * 60 * 60
-
-    func createPitcherInviteToken(pitcherId: String, completion: @escaping (Result<String, Error>) -> Void) {
-        guard let user = user else {
-            completion(.failure(NSError(domain: "Auth", code: 401, userInfo: [NSLocalizedDescriptionKey: "Not signed in"])))
-            return
-        }
-
-        let token = randomToken(length: 12)
-        let ref = Firestore.firestore().collection("pitcherInviteTokens").document(token)
-        let data: [String: Any] = [
-            "pitcherId": pitcherId,
-            "ownerUid": user.uid,
-            "createdAt": FieldValue.serverTimestamp(),
-            "expiresAt": Timestamp(date: Date().addingTimeInterval(Self.pitcherInviteLifetime))
-        ]
-
-        ref.setData(data) { error in
-            if let error {
-                completion(.failure(error))
-            } else {
-                completion(.success(token))
-            }
-        }
-    }
-
-    func joinPitcherByInviteToken(token: String, completion: @escaping (Result<Pitcher, Error>) -> Void) {
-        guard let user = user else {
-            completion(.failure(NSError(domain: "Auth", code: 401, userInfo: [NSLocalizedDescriptionKey: "Not signed in"])))
-            return
-        }
-
-        let db = Firestore.firestore()
-        let tokenRef = db.collection("pitcherInviteTokens").document(token)
-        tokenRef.getDocument { snap, error in
-            if let error {
-                completion(.failure(error))
-                return
-            }
-            guard let snap, snap.exists,
-                  let data = snap.data(),
-                  let pitcherId = data["pitcherId"] as? String,
-                  !pitcherId.isEmpty
-            else {
-                completion(.failure(NSError(domain: "Invite", code: 404, userInfo: [NSLocalizedDescriptionKey: "This invite link is no longer valid. Ask for a new one."])))
-                return
-            }
-
-            // A token written before expiresAt existed has no field at all and
-            // stays redeemable - same fallback posture as the rules' own
-            // notExpired(). Only an expiry that is actually present is enforced.
-            if let expiresAt = (data["expiresAt"] as? Timestamp)?.dateValue(), expiresAt <= Date() {
-                completion(.failure(NSError(domain: "Invite", code: 410, userInfo: [NSLocalizedDescriptionKey: "This invite link has expired. Ask for a new one."])))
-                return
-            }
-
-            // Single-use. Re-tapping your own link is idempotent rather than an
-            // error - you are already in sharedWith, so fall through and
-            // re-read the pitcher. Someone else's spent token is refused.
-            let redeemedByUid = data["redeemedByUid"] as? String
-            if let redeemedByUid, redeemedByUid != user.uid {
-                completion(.failure(NSError(domain: "Invite", code: 409, userInfo: [NSLocalizedDescriptionKey: "This invite link has already been used. Ask for a new one."])))
-                return
-            }
-
-            let pitcherRef = db.collection("pitchers").document(pitcherId)
-
-            let readPitcher = {
-                pitcherRef.getDocument { updatedSnap, readErr in
-                    if let readErr {
-                        completion(.failure(readErr))
-                        return
-                    }
-                    guard let updatedSnap, updatedSnap.exists else {
-                        completion(.failure(NSError(domain: "Invite", code: 404, userInfo: [NSLocalizedDescriptionKey: "Pitcher not found."])))
-                        return
-                    }
-                    Task { @MainActor in
-                        do {
-                            let pitcher = try updatedSnap.data(as: Pitcher.self)
-                            completion(.success(pitcher))
-                        } catch {
-                            completion(.failure(error))
-                        }
-                    }
-                }
-            }
-
-            let addToPitcher = {
-                let updates: [String: Any] = [
-                    "sharedWith": FieldValue.arrayUnion([user.uid]),
-                    "inviteToken": token
-                ]
-                pitcherRef.setData(updates, merge: true) { err in
-                    if let err {
-                        completion(.failure(err))
-                        return
-                    }
-                    readPitcher()
-                }
-            }
-
-            // Burn the token first, then name it on the pitcher: the rules
-            // only let you add yourself to sharedWith with an invite for this
-            // pitcher that you have redeemed (2026-10-31; before that,
-            // knowing a pitcher's id was enough). A failed join after the
-            // burn can be retried - the token is yours.
-            if redeemedByUid == nil {
-                tokenRef.setData([
-                    "redeemedByUid": user.uid,
-                    "redeemedAt": FieldValue.serverTimestamp()
-                ], merge: true) { burnErr in
-                    if let burnErr {
-                        completion(.failure(burnErr))
-                        return
-                    }
-                    addToPitcher()
-                }
-            } else {
-                addToPitcher()
-            }
-        }
-    }
-
-    func reclaimPitcher(pitcherId: String, completion: @escaping (Result<Pitcher, Error>) -> Void) {
-        guard let user = user else {
-            completion(.failure(NSError(domain: "Auth", code: 401, userInfo: [NSLocalizedDescriptionKey: "Not signed in"])))
-            return
-        }
-        let ref = Firestore.firestore().collection("pitchers").document(pitcherId)
-        ref.setData(["claimedByUid": user.uid], merge: true) { error in
-            if let error {
-                completion(.failure(error))
-                return
-            }
-            ref.getDocument { snap, readErr in
-                if let readErr {
-                    completion(.failure(readErr))
-                    return
-                }
-                guard let snap, snap.exists else {
-                    completion(.failure(NSError(domain: "Pitcher", code: 404, userInfo: [NSLocalizedDescriptionKey: "Pitcher not found."])))
-                    return
-                }
-                Task { @MainActor in
-                    do {
-                        let updated = try snap.data(as: Pitcher.self)
-                        completion(.success(updated))
-                    } catch {
-                        completion(.failure(error))
-                    }
-                }
-            }
-        }
-    }
-
     func loadPitcherEvents(pitcherId: String, completion: @escaping ([PitchEvent]) -> Void) {
         let ref = Firestore.firestore()
             .collection("pitchers")
@@ -1578,146 +1410,6 @@ class AuthManager: ObservableObject {
         }
     }
 
-    /// Revokes every share on a pitcher, returning it to sole ownership.
-    ///
-    /// Three things have to happen together or access survives the revoke:
-    ///
-    /// 1. `sharedWith` back to just the owner.
-    /// 2. **`claimedByUid` cleared.** The rules grant get/list on
-    ///    `claimedByUid == uid()` independently of `sharedWith`, so a
-    ///    recipient who had hit Reclaim keeps full read access - and stays
-    ///    active owner, locking the real owner out of their own pitcher in
-    ///    games - if this field is left behind.
-    /// 3. **Outstanding invite tokens deleted.** Otherwise the link the
-    ///    recipient already holds simply re-adds them.
-    ///
-    /// Keyed on `ownerUid`, not active ownership: if the recipient reclaimed,
-    /// the owner is no longer the active owner but is still the only one the
-    /// rules let do this.
-    func revokePitcherSharing(pitcherId: String, completion: @escaping (Result<Pitcher, Error>) -> Void) {
-        guard let user = user else {
-            completion(.failure(NSError(domain: "Auth", code: 401, userInfo: [NSLocalizedDescriptionKey: "Not signed in"])))
-            return
-        }
-
-        let db = Firestore.firestore()
-        let pitcherRef = db.collection("pitchers").document(pitcherId)
-
-        pitcherRef.setData([
-            "sharedWith": [user.uid],
-            "claimedByUid": FieldValue.delete()
-        ], merge: true) { err in
-            if let err {
-                completion(.failure(err))
-                return
-            }
-
-            // Needs the owner-scoped list rule on /pitcherInviteTokens; the
-            // ownerUid predicate is load-bearing, not just a filter - without
-            // it the rule denies the whole query.
-            db.collection("pitcherInviteTokens")
-                .whereField("ownerUid", isEqualTo: user.uid)
-                .whereField("pitcherId", isEqualTo: pitcherId)
-                .getDocuments { tokenSnap, tokenErr in
-                    if let tokenErr {
-                        debugLog("⚠️ revokePitcherSharing token sweep failed:", tokenErr.localizedDescription)
-                    }
-                    // Same collection, same rule, all owner-owned, so one
-                    // batch is safe here - unlike the event copies, which
-                    // span three collections with three different rules.
-                    if let docs = tokenSnap?.documents, !docs.isEmpty {
-                        let batch = db.batch()
-                        for doc in docs { batch.deleteDocument(doc.reference) }
-                        batch.commit { batchErr in
-                            if let batchErr {
-                                debugLog("⚠️ revokePitcherSharing token delete failed:", batchErr.localizedDescription)
-                            }
-                        }
-                    }
-
-                    pitcherRef.getDocument { updatedSnap, readErr in
-                        if let readErr {
-                            completion(.failure(readErr))
-                            return
-                        }
-                        guard let updatedSnap, updatedSnap.exists else {
-                            completion(.failure(NSError(domain: "Pitcher", code: 404, userInfo: [NSLocalizedDescriptionKey: "Pitcher not found."])))
-                            return
-                        }
-                        Task { @MainActor in
-                            do {
-                                completion(.success(try updatedSnap.data(as: Pitcher.self)))
-                            } catch {
-                                completion(.failure(error))
-                            }
-                        }
-                    }
-                }
-        }
-    }
-
-    func copyPitcherWithEvents(sourcePitcher: Pitcher, completion: @escaping (Result<Pitcher, Error>) -> Void) {
-        guard let user = user else {
-            completion(.failure(NSError(domain: "Auth", code: 401, userInfo: [NSLocalizedDescriptionKey: "Not signed in"])))
-            return
-        }
-        guard let sourceId = sourcePitcher.id, !sourceId.isEmpty else {
-            completion(.failure(NSError(domain: "Pitcher", code: 400, userInfo: [NSLocalizedDescriptionKey: "Missing pitcher id."])))
-            return
-        }
-
-        let db = Firestore.firestore()
-        let newRef = db.collection("pitchers").document()
-        let copyName = "\(sourcePitcher.name) (Copy)"
-        let newPitcher = Pitcher(
-            id: newRef.documentID,
-            name: copyName,
-            templateId: sourcePitcher.templateId,
-            ownerUid: user.uid,
-            sharedWith: [user.uid],
-            claimedByUid: user.uid,
-            createdAt: Date()
-        )
-
-        do {
-            try newRef.setData(from: newPitcher) { err in
-                if let err {
-                    completion(.failure(err))
-                    return
-                }
-
-                self.loadPitcherEvents(pitcherId: sourceId) { events in
-                    guard !events.isEmpty else {
-                        completion(.success(newPitcher))
-                        return
-                    }
-
-                    let batch = db.batch()
-                    for event in events {
-                        let targetRef = newRef.collection("pitchEvents").document()
-                        var copied = event
-                        copied.pitcherId = newRef.documentID
-                        copied.createdByUid = user.uid
-                        do {
-                            let data = try Firestore.Encoder().encode(copied)
-                            batch.setData(data, forDocument: targetRef)
-                        } catch {
-                            debugLog("❌ copyPitcherWithEvents encode failed:", error.localizedDescription)
-                        }
-                    }
-                    batch.commit { batchError in
-                        if let batchError {
-                            completion(.failure(batchError))
-                        } else {
-                            completion(.success(newPitcher))
-                        }
-                    }
-                }
-            }
-        } catch {
-            completion(.failure(error))
-        }
-    }
     func loadTemplate(id: String) async -> PitchTemplate? {
         guard let user = user else {
             debugLog("⚠️ loadTemplate(async): user=nil")
@@ -2204,6 +1896,17 @@ extension AuthManager {
     /// list as a disabled "Saving..." row that could not be opened, for as
     /// long as the round trip took. The id is minted client-side by
     /// `gamesRef.document()`, so there is nothing to wait for.
+    /// What `saveGame` writes: the game with its document id. A new game
+    /// keeps its lineup (2026-11-29) - this used to empty `jerseyNumbers`
+    /// on every new game, which threw away the lineup a new game starts
+    /// with (NewGameLineup) and a lineup scanned on the new-game card,
+    /// leaving `batterIds` behind with no numbers to match.
+    static func gameForSave(_ game: Game, documentId: String) -> Game {
+        var toSave = game
+        toSave.id = documentId
+        return toSave
+    }
+
     func saveGame(
         _ game: Game,
         onLocalWrite: ((Game) -> Void)? = nil,
@@ -2221,12 +1924,7 @@ extension AuthManager {
         let isNew = (game.id == nil)
 
         do {
-            var toSave = game
-            if isNew {
-                toSave.jerseyNumbers = []   // keep your existing logic
-            }
-
-            toSave.id = docRef.documentID
+            let toSave = Self.gameForSave(game, documentId: docRef.documentID)
 
             // ✅ Encode the Game model
             let encoded = try Firestore.Encoder().encode(toSave)
@@ -2274,14 +1972,27 @@ extension AuthManager {
     }
     
     
+    /// Where `loadGames` stands, for Home's Last / Live tile (PitchMark's
+    /// `GamesLoadStatus` listens). A plain notification so this shared file
+    /// needs nothing from the PitchMark-only side; nothing else reacts.
+    static let gamesLoadChanged = Notification.Name("gamesLoadChanged")
+
+    static func postGamesLoad(_ state: String) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: gamesLoadChanged, object: nil, userInfo: ["state": state])
+        }
+    }
+
     func loadGames(completion: @escaping ([Game]) -> Void) {
         guard let user = user else {
             debugLog("⚠️ loadGames: user=nil")
+            Self.postGamesLoad("reset")
             DispatchQueue.main.async { completion([]) }
             return
         }
 
         debugLog("📥 loadGames uid=\(user.uid)")
+        Self.postGamesLoad("loading")
 
         let query = Firestore.firestore()
             .collection("users").document(user.uid)
@@ -2309,6 +2020,7 @@ extension AuthManager {
                 }
 
                 completion(decoded)
+                Self.postGamesLoad("cached")
             }
         }
 
@@ -2316,6 +2028,8 @@ extension AuthManager {
         query.getDocuments { snapshot, error in
             if let error = error {
                 debugLog("❌ loadGames(server) error:", error.localizedDescription)
+                // Whatever the cache gave stays; it just isn't confirmed.
+                Self.postGamesLoad("failed")
                 return
             }
 
@@ -2332,6 +2046,7 @@ extension AuthManager {
                 }
 
                 completion(decoded)
+                Self.postGamesLoad("confirmed")
             }
         }
     }
@@ -2642,9 +2357,12 @@ extension AuthManager {
         balls: Int? = nil,
         strikes: Int? = nil,
         us: Int? = nil,
-        them: Int? = nil
+        them: Int? = nil,
+        startedAt: Date? = nil
     ) {
         var data: [String: Any] = [:]
+        // Set once by the tracker (LastLive.swift); never overwritten here.
+        if let startedAt { data["startedAt"] = Timestamp(date: startedAt) }
         if let inning = inning { data["inning"] = inning }
         if let hits = hits { data["hits"] = hits }
         if let walks = walks { data["walks"] = walks }

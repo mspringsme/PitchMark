@@ -34,8 +34,31 @@ enum SideScope {
         }
     }
 
-    /// Away pitchers are the away roster's; everyone else pitches for us.
-    static func pitcher(_ pitcherId: String, belongsTo side: GameSide, awayPitcherIds: Set<String>) -> Bool {
-        side == .away ? awayPitcherIds.contains(pitcherId) : !awayPitcherIds.contains(pitcherId)
+    /// Away pitchers are the away roster's; everyone else pitches for us -
+    /// except a pitcher the coach chose for a side in this game (a sub from
+    /// another team, or whoever was put at P), who belongs to that side
+    /// (2026-11-29: a side switch used to drop them and ask again).
+    static func pitcher(_ pitcherId: String, belongsTo side: GameSide, awayPitcherIds: Set<String>,
+                        chosen: [GameSide: Set<String>] = [:]) -> Bool {
+        if chosen[side]?.contains(pitcherId) == true { return true }
+        let other: GameSide = side == .home ? .away : .home
+        if chosen[other]?.contains(pitcherId) == true { return false }
+        return side == .away ? awayPitcherIds.contains(pitcherId) : !awayPitcherIds.contains(pitcherId)
+    }
+}
+
+/// Putting a player at P makes them that team's pitcher (2026-11-29,
+/// user's call). The lineup cells newly at P in a position change - one
+/// per team at most, since a team has one P.
+enum PitcherPositionRule {
+    static let position = "P"
+
+    static func newPitcherCells(old: [UUID: String], new: [UUID: String]) -> [UUID] {
+        new.filter { $0.value == position && old[$0.key] != position }.map(\.key).sorted { $0.uuidString < $1.uuidString }
+    }
+
+    /// The cell at P among `teamCellIds`, if any.
+    static func cellAtP(in positions: [UUID: String], teamCellIds: Set<UUID>) -> UUID? {
+        positions.first { $0.value == position && teamCellIds.contains($0.key) }?.key
     }
 }

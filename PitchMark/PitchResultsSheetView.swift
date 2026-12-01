@@ -1281,6 +1281,10 @@ struct PitchResultSheetView: View {
     /// Editing a saved pitch: its fielders, to start the Fielded by rows
     /// from, and its play - the diamond isn't refilled on an edit, so the
     /// saved play is what says which runners were put out.
+    /// The fielding team's positions on this pitch (the tracker's
+    /// `currentDefense`, or an edited pitch's saved copy) - names the
+    /// players on the Fielded by chips and hints.
+    var defense: [DefenseSlot] = []
     var initialFieldingOuts: [FieldingOut]? = nil
     var initialErrorPositions: [String]? = nil
     var savedPlay: BasePlay? = nil
@@ -1509,22 +1513,18 @@ struct PitchResultSheetView: View {
             Divider()
                 .padding(.top, -6)
 
-            HStack(spacing: 8) {
-                Spacer()
-                Text(fieldStage == .bases ? (runnersOnlyReason != nil ? "Runners" : "Batter result") : "Ball in play location")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button {
-                    // Clears the picks, never the count (2026-11-28, user's call).
-                    resetSelections()
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                        .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.bordered)
-                Spacer()
-            }
+            // Above the field and always shown (2026-11-29, user's call):
+            // grayed out until the play has an out or error to credit.
+            FieldedByView(
+                slots: fieldingSlots,
+                answers: $fieldingAnswers,
+                showsErrors: showsErrorFielder,
+                errors: $errorPositionAnswers,
+                descriptor: selectedDescriptor,
+                suggestedOuts: suggestedFieldingOuts,
+                suggestedErrors: suggestedErrorPositions,
+                playerByPosition: playerByPosition
+            )
 
             // One field (2026-11-04): the hit location stays marked and the
             // batter and runners are drawn on the same picture.
@@ -1569,14 +1569,18 @@ struct PitchResultSheetView: View {
             .padding(.horizontal, -12)
             .padding(.top, -12)
 
-            if !fieldingSlots.isEmpty || showsErrorFielder {
-                FieldedByView(
-                    slots: fieldingSlots,
-                    answers: $fieldingAnswers,
-                    showsErrors: showsErrorFielder,
-                    errors: $errorPositionAnswers,
-                    descriptor: selectedDescriptor
-                )
+            HStack {
+                Spacer()
+                Button {
+                    // Clears the picks, never the count (2026-11-28, user's call).
+                    resetSelections()
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("result.refresh")
+                Spacer()
             }
         }
         .padding(10)
@@ -1603,6 +1607,26 @@ struct PitchResultSheetView: View {
 
     private var showsErrorFielder: Bool {
         FieldingPlay.hasError(errorOnPlay: isError, play: fieldingPlay)
+    }
+
+    /// The Fielded by hints (FieldingSuggestion): the position nearest the
+    /// field tap, played out on this play's outs. Hints only - the coach
+    /// taps one to use it.
+    private var suggestedFielder: String? {
+        FieldingSuggestion.fielder(nearest: battedBallTapNormalized)
+    }
+
+    private var suggestedFieldingOuts: [String: [String]] {
+        FieldingSuggestion.outs(slots: fieldingSlots, fielder: suggestedFielder, descriptor: selectedDescriptor)
+    }
+
+    private var suggestedErrorPositions: [String] {
+        FieldingSuggestion.errors(showsErrors: showsErrorFielder, fielder: suggestedFielder)
+    }
+
+    /// "SS" -> "#7": who is playing where on this pitch.
+    private var playerByPosition: [String: String] {
+        Dictionary(defense.map { ($0.position, $0.label) }, uniquingKeysWith: { first, _ in first })
     }
 
     private func seedFieldingIfNeeded() {
@@ -2757,27 +2781,9 @@ private struct OutcomeButtonsSection: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 0)
-                .padding(.trailing, 36)
                 .padding(.top, 2)
             }
 
-            LinearGradient(
-                colors: [
-                    Color.clear,
-                    Color(.systemBackground).opacity(0.92),
-                    Color(.systemBackground)
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .frame(width: 32)
-            .allowsHitTesting(false)
-
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .padding(.trailing, 4)
-                .allowsHitTesting(false)
         }
     }
 }

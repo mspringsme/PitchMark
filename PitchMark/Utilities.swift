@@ -292,6 +292,8 @@ struct Pitcher: Identifiable, Codable, Hashable {
     var templateId: String?
 
     var ownerUid: String
+    /// Left over from pitcher sharing, removed 2026-11-30: still decoded
+    /// (and still written, for older builds' rules) but grants nothing.
     var sharedWith: [String]
     var claimedByUid: String?
 
@@ -299,8 +301,11 @@ struct Pitcher: Identifiable, Codable, Hashable {
 }
 
 extension Pitcher {
+    /// The coach who made the pitcher. Was `claimedByUid ?? ownerUid`
+    /// while another coach could Reclaim a shared pitcher (removed
+    /// 2026-11-30) - an old claim no longer takes it from its owner.
     var activeOwnerUid: String {
-        claimedByUid ?? ownerUid
+        ownerUid
     }
 
     func isActiveOwner(currentUid: String?) -> Bool {
@@ -353,22 +358,6 @@ func saveLocalPitcherPortrait(_ image: UIImage, pitcherId: String) -> Bool {
     }
 }
 
-func copyLocalPitcherPortrait(from sourcePitcherId: String, to destinationPitcherId: String) {
-    guard let sourceURL = localPitcherPortraitURL(for: sourcePitcherId),
-          let destinationURL = localPitcherPortraitURL(for: destinationPitcherId) else {
-        return
-    }
-    do {
-        try FileManager.default.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if FileManager.default.fileExists(atPath: destinationURL.path) {
-            try FileManager.default.removeItem(at: destinationURL)
-        }
-        try FileManager.default.copyItem(at: sourceURL, to: destinationURL)
-        NotificationCenter.default.post(name: .pitcherPortraitDidChange, object: destinationPitcherId)
-    } catch {
-        debugLog("⚠️ copyLocalPitcherPortrait failed: \(error.localizedDescription)")
-    }
-}
 
 func removeLocalPitcherPortrait(pitcherId: String) {
     guard let url = localPitcherPortraitURL(for: pitcherId) else { return }

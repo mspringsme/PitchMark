@@ -31,11 +31,14 @@ enum HomeGameList {
         case tracked(Game, entry: TeamSchedule.Entry?)
         /// A scheduled game nobody here has started tracking yet.
         case scheduled(TeamSchedule.Entry)
+        /// A practice or other team event (TeamEvent.swift) - never tracked.
+        case event(TeamEvent)
 
         var id: String {
             switch self {
             case .tracked(let game, _): return "g-" + (game.id ?? "")
             case .scheduled(let entry): return "s-" + entry.id
+            case .event(let event): return "e-" + event.id
             }
         }
 
@@ -43,6 +46,7 @@ enum HomeGameList {
             switch self {
             case .tracked(let game, _): return game.date
             case .scheduled(let entry): return entry.time
+            case .event(let event): return event.start
             }
         }
 
@@ -50,7 +54,13 @@ enum HomeGameList {
             switch self {
             case .tracked(_, let entry): return entry?.canceled ?? false
             case .scheduled(let entry): return entry.canceled
+            case .event(let event): return event.canceled
             }
+        }
+
+        var isEvent: Bool {
+            if case .event = self { return true }
+            return false
         }
 
         /// The third line: the tourney's name, or a Friendly / Scrimmage.
@@ -66,6 +76,10 @@ enum HomeGameList {
                 if case .tourney(_, let name) = entry.source { return name }
                 if case .sharedTourney(_, let name) = entry.source { return name }
                 return entry.label == GameKind.game.title ? nil : entry.label
+            case .event(let event):
+                // "Practice" under a titled event; an untitled one is
+                // already called that.
+                return event.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : event.kind.title
             }
         }
 
@@ -75,14 +89,16 @@ enum HomeGameList {
     /// Tracked and scheduled games together, a tracked one once (it
     /// replaces the entry it was tracked from): upcoming (from the start
     /// of today) soonest first, then past most recent first.
-    static func items(tracked: [Game], scheduled: [TeamSchedule.Entry], now: Date,
+    static func items(tracked: [Game], scheduled: [TeamSchedule.Entry], events: [TeamEvent] = [], now: Date,
                       calendar: Calendar = .current) -> (upcoming: [Item], past: [Item]) {
         let entriesById = Dictionary(scheduled.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let trackedItems = tracked.map { game in
             Item.tracked(game, entry: game.scheduledGameId.flatMap { entriesById[$0] })
         }
         let scheduledItems = TeamSchedule.calendarEntries(scheduled, trackedGames: tracked).map(Item.scheduled)
-        let all = trackedItems + scheduledItems
+        var seenEvents = Set<String>()
+        let eventItems = events.filter { seenEvents.insert($0.id).inserted }.map(Item.event)
+        let all = trackedItems + scheduledItems + eventItems
         let today = calendar.startOfDay(for: now)
         let upcoming = all.filter { $0.date >= today }.sorted { $0.date < $1.date }
         let past = all.filter { $0.date < today }.sorted { $0.date > $1.date }
@@ -93,7 +109,7 @@ enum HomeGameList {
     /// scheduled game, and a tracked game that hasn't started yet.
     static func opensCard(_ item: Item, now: Date) -> Bool {
         switch item {
-        case .scheduled: return true
+        case .scheduled, .event: return true
         case .tracked(let game, _): return game.date > now
         }
     }
@@ -190,6 +206,47 @@ enum TeamSides {
     }
 }
 
+/// The new-game team menus (2026-11-29, user's call): Our team lists My
+/// Teams first, Opponent lists Opponents first, each group by name. Nil
+/// `mineTeamIds` = nobody knows the sides; one group, by name.
+enum TeamPickerOrder {
+    struct Group: Equatable {
+        let title: String?
+        let teams: [Team]
+
+        static func == (lhs: Group, rhs: Group) -> Bool {
+            lhs.title == rhs.title && lhs.teams.map(\.id) == rhs.teams.map(\.id)
+        }
+    }
+
+    static func groups(_ teams: [Team], forOurTeam: Bool, mineTeamIds: Set<String>?) -> [Group] {
+        let sorted = teams.sorted {
+            let order = $0.name.localizedCaseInsensitiveCompare($1.name)
+            return order == .orderedSame ? ($0.id ?? "") < ($1.id ?? "") : order == .orderedAscending
+        }
+        guard let mineTeamIds else { return sorted.isEmpty ? [] : [Group(title: nil, teams: sorted)] }
+        let mine = Group(title: "My Teams", teams: sorted.filter { mineTeamIds.contains($0.id ?? "") })
+        let opponents = Group(title: "Opponents", teams: sorted.filter { !mineTeamIds.contains($0.id ?? "") })
+        return (forOurTeam ? [mine, opponents] : [opponents, mine]).filter { !$0.teams.isEmpty }
+    }
+
+    /// The same order for a schedule picker (a practice's team, 2026-11-30):
+    /// My Teams first, then the rest, each by name. Nil = one list.
+    static func scheduleGroups(_ teams: [TourneyStore.TeamAccess],
+                               mineTeamIds: Set<String>?) -> [(title: String?, teams: [TourneyStore.TeamAccess])] {
+        let sorted = teams.sorted {
+            let order = $0.name.localizedCaseInsensitiveCompare($1.name)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+        guard let mineTeamIds else { return sorted.isEmpty ? [] : [(nil, sorted)] }
+        let groups: [(title: String?, teams: [TourneyStore.TeamAccess])] = [
+            ("My Teams", sorted.filter { mineTeamIds.contains($0.id) }),
+            ("Other Teams", sorted.filter { !mineTeamIds.contains($0.id) })
+        ]
+        return groups.filter { !$0.teams.isEmpty }
+    }
+}
+
 /// The coach's own My Teams / Opponents settings, at
 /// `users/{uid}/meta/teamSides` (the meta rule): teams they moved, and
 /// teams made from the Opponent picker.
@@ -221,6 +278,11 @@ final class TeamSidesStore: ObservableObject {
                 self?.madeAsOpponent = Set(data["madeAsOpponent"] as? [String] ?? [])
             }
         }
+    }
+
+    /// The teams in My Teams, for the new-game menus (TeamPickerOrder).
+    func mineTeamIds(_ teams: [Team], games: [Game]) -> Set<String> {
+        Set(teams.compactMap { $0.id }.filter { side(of: $0, games: games) == .mine })
     }
 
     func side(of teamId: String, games: [Game]) -> TeamSides.Side {

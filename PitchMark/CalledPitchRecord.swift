@@ -1387,31 +1387,49 @@ enum PitchAssetMapper {
 /// the board when it did (RunnerEvent.cardText).
 struct RunnerEventCard: View {
     let event: RunnerEvent
+    /// The coach's Play button (PitchMark only; the Display never sets it).
+    @Environment(\.runnerCardReplay) private var replay
+    @State private var playToken: UUID? = nil
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "figure.run")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-                .frame(width: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(event.kindValue?.title ?? "Runner")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
-                Text(event.cardText)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(systemName: "figure.run")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(event.kindValue?.title ?? "Runner")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
+                        Text(event.cardText)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                    }
+                    Spacer(minLength: 0)
+                    if let inning = event.inning {
+                        Text("Inn. \(inning)").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                // The card's text stays one element (UI tests read it).
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("runnerCard")
+                if let replay, replay.hasField(event) {
+                    FieldReplayCapsule(identifier: "runnerCard.fieldReplay") { playToken = UUID() }
+                }
             }
-            Spacer(minLength: 0)
-            if let inning = event.inning {
-                Text("Inn. \(inning)").font(.caption).foregroundStyle(.secondary)
+            if let token = playToken, let replay,
+               let view = replay.field(event, { if playToken == token { playToken = nil } }) {
+                view
+                    .id(token)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("runnerCard.fieldAnimation")
             }
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemBackground)))
         .padding(.horizontal, 2)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("runnerCard")
     }
 }
 
@@ -1460,6 +1478,53 @@ struct PitchCardReplay {
     var open: (PitchEvent, [PitchEvent]) -> Void
     var inline: (PitchEvent, [PitchEvent], @escaping () -> Void) -> AnyView?
     var finished: (PitchEvent) -> Void
+    /// The field animation alone (ball and runners), replayed from the
+    /// card's Play button (2026-11-29, user's call: the coach / scorer can
+    /// replay it, not only see it once after saving). Nil = no animation
+    /// for this pitch (a ball, strike or foul).
+    var field: (PitchEvent, [PitchEvent], @escaping () -> Void) -> AnyView? = { _, _, _ in nil }
+    var hasField: (PitchEvent, [PitchEvent]) -> Bool = { _, _ in false }
+}
+
+/// The same Play button for the base-running cards between the pitches
+/// (steals, caught stealing, pickoffs, advances).
+struct RunnerCardReplay {
+    var field: (RunnerEvent, @escaping () -> Void) -> AnyView?
+    var hasField: (RunnerEvent) -> Bool
+}
+
+private struct RunnerCardReplayKey: EnvironmentKey {
+    static let defaultValue: RunnerCardReplay? = nil
+}
+
+extension EnvironmentValues {
+    var runnerCardReplay: RunnerCardReplay? {
+        get { self[RunnerCardReplayKey.self] }
+        set { self[RunnerCardReplayKey.self] = newValue }
+    }
+}
+
+/// The cards' "Play" button: replays the field animation on the card.
+struct FieldReplayCapsule: View {
+    var identifier = "card.fieldReplay"
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "play.fill")
+                Text("Play")
+            }
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .foregroundStyle(Color.pitchMarkActiveGray)
+            .background(Capsule().stroke(Color.pitchMarkActiveGray.opacity(0.5), lineWidth: 1))
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Replay the play on the field")
+        .accessibilityIdentifier(identifier)
+    }
 }
 
 private struct PitchCardReplayKey: EnvironmentKey {
@@ -1509,6 +1574,8 @@ struct PitchResultCard: View {
     /// The coach's pitch replay (PitchMark only; nil on the Display).
     @Environment(\.pitchCardReplay) private var replay
     @State private var inlinePlaying = false
+    /// The Play button's replay of the field animation; a new token restarts it.
+    @State private var fieldPlayToken: UUID? = nil
     @State private var didAutoPlay = false
 
     init(
@@ -1706,6 +1773,11 @@ struct PitchResultCard: View {
             if inlinePlaying, let replay,
                let inline = replay.inline(event, resolvedAllEvents, { inlinePlaying = false; replay.finished(event) }) {
                 inline
+            } else if let token = fieldPlayToken, let replay,
+                      let field = replay.field(event, resolvedAllEvents, { if fieldPlayToken == token { fieldPlayToken = nil } }) {
+                field
+                    .id(token)
+                    .accessibilityIdentifier("card.fieldAnimation")
             }
         }
         .padding(.horizontal, 2)
@@ -1724,7 +1796,16 @@ struct PitchResultCard: View {
 
     private var replayButton: AnyView? {
         guard let replay, !isSelecting, replay.canReplay(event, allEvents) else { return nil }
-        return AnyView(PitchReplayCapsule { replay.open(event, allEvents) })
+        let hasField = replay.hasField(event, allEvents)
+        return AnyView(HStack(spacing: 6) {
+            PitchReplayCapsule { replay.open(event, allEvents) }
+            if hasField {
+                FieldReplayCapsule {
+                    inlinePlaying = false
+                    fieldPlayToken = UUID()
+                }
+            }
+        })
     }
     
     private func derivedGameTitle(from event: PitchEvent) -> String? {
@@ -1853,6 +1934,52 @@ struct LineupBenchPlayer: Identifiable, Equatable {
     let hasHitterRecord: Bool
 }
 
+/// The lineup sheet's Select mode (2026-11-29, user's call): check any
+/// number of players in the game to bench, and on the bench to put in, and
+/// move them in one go. Ids, so a redraw can't lose the checks; acting
+/// reads them back against what's there now.
+struct LineupBatchSelection: Equatable {
+    var cellIds: Set<UUID> = []
+    var benchIds: Set<String> = []
+
+    var isEmpty: Bool { cellIds.isEmpty && benchIds.isEmpty }
+
+    mutating func toggle(cell id: UUID) {
+        if cellIds.contains(id) { cellIds.remove(id) } else { cellIds.insert(id) }
+    }
+
+    mutating func toggle(bench id: String) {
+        if benchIds.contains(id) { benchIds.remove(id) } else { benchIds.insert(id) }
+    }
+
+    /// "All" over one list: checks every one, or clears them if all were.
+    mutating func toggleAll(cells ids: [UUID]) {
+        if !ids.isEmpty, ids.allSatisfy(cellIds.contains) { cellIds.subtract(ids) } else { cellIds.formUnion(ids) }
+    }
+
+    mutating func toggleAll(bench ids: [String]) {
+        if !ids.isEmpty, ids.allSatisfy(benchIds.contains) { benchIds.subtract(ids) } else { benchIds.formUnion(ids) }
+    }
+
+    /// The checked players still in the game, in batting order. Only those
+    /// in `benchable` (roster players - a bare number has no bench).
+    func cellsToBench(from lineup: [JerseyCell], benchable: Set<UUID>) -> [JerseyCell] {
+        lineup.filter { cellIds.contains($0.id) && benchable.contains($0.id) }
+    }
+
+    /// The checked players still on a bench, in the bench's order.
+    func playersToPutIn(from bench: [LineupBenchPlayer]) -> [LineupBenchPlayer] {
+        var seen: Set<String> = []
+        return bench.filter { benchIds.contains($0.id) && seen.insert($0.id).inserted }
+    }
+
+    /// Who's still checkable after a redraw - drops anyone who moved.
+    mutating func keepOnly(cells: Set<UUID>, bench: Set<String>) {
+        cellIds.formIntersection(cells)
+        benchIds.formIntersection(bench)
+    }
+}
+
 /// Whichever chip is highlighted in the lineup sheet - a batter in the game
 /// or a player on the bench. The action row and Hitting Stats act on it.
 enum LineupPlayerTarget {
@@ -1893,6 +2020,10 @@ struct PitchEventDetailPopover: View {
     /// nil (or for a bare jersey number) the row keeps the Delete button.
     var onBenchLineupBatter: ((JerseyCell) -> Void)? = nil
     var onPutInGame: ((LineupBenchPlayer) -> Void)? = nil
+    /// Select mode (LineupBatchSelection): several at once, one write each
+    /// way. Nil = no Select button.
+    var onBenchLineupBatters: (([JerseyCell]) -> Void)? = nil
+    var onPutInGameMany: (([LineupBenchPlayer]) -> Void)? = nil
     var onEditBenchPlayer: ((LineupBenchPlayer) -> Void)? = nil
     var onHittingStats: ((LineupPlayerTarget) -> Void)? = nil
     /// This game's field positions (LineupFieldPositions).
@@ -1914,6 +2045,13 @@ struct PitchEventDetailPopover: View {
     /// this is the sheet's own highlight rather than the game's selection;
     /// it wins over the selected batter while set.
     @State private var highlightedBenchId: String? = nil
+    /// Select mode: taps check players instead of opening them.
+    @State private var isSelectingPlayers = false
+    @State private var batchSelection = LineupBatchSelection()
+
+    private var canSelectPlayers: Bool {
+        onBenchLineupBatters != nil || onPutInGameMany != nil
+    }
     /// The team whose field view is open.
     @State private var fieldPositionsTarget: FieldPositionsTarget? = nil
     /// The lineup player tapped in this sheet. Looking at a player (their
@@ -1948,13 +2086,20 @@ struct PitchEventDetailPopover: View {
         let teamCellIds = Set(cells.map { $0.id })
         return VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(cells.enumerated()), id: \.element.id) { index, cell in
-                let isSelected = highlightedBenchId == nil && cell.id == sheetSelectedBatterId
                 let isUnlinked = unlinkedBatterIds.contains(cell.id)
+                let isChecked = batchSelection.cellIds.contains(cell.id)
+                let isSelected = isSelectingPlayers
+                    ? isChecked
+                    : highlightedBenchId == nil && cell.id == sheetSelectedBatterId
                 HStack(spacing: 6) {
-                    Text("\(index + 1)")
-                        .font(.caption.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 18, alignment: .trailing)
+                    if isSelectingPlayers {
+                        selectCheck(isChecked, enabled: !isUnlinked)
+                    } else {
+                        Text("\(index + 1)")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 18, alignment: .trailing)
+                    }
                     jerseyChip(cell, isSelected: isSelected, isUnlinked: isUnlinked)
                     Text(batterNameById[cell.id] ?? (isUnlinked ? "Not on roster" : ""))
                         .font(.subheadline)
@@ -1963,11 +2108,10 @@ struct PitchEventDetailPopover: View {
                         .minimumScaleFactor(0.75)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
-                        .onTapGesture {
-                            highlightedBenchId = nil
-                            viewedBatterId = cell.id
-                        }
-                    fieldPositionButton(for: cell, teamCellIds: teamCellIds)
+                        .onTapGesture { tapLineupCell(cell, isUnlinked: isUnlinked) }
+                    if !isSelectingPlayers {
+                        fieldPositionButton(for: cell, teamCellIds: teamCellIds)
+                    }
                 }
             }
         }
@@ -2077,10 +2221,30 @@ struct PitchEventDetailPopover: View {
         .accessibilityLabel(label)
     }
 
-    private func jerseyChip(_ cell: JerseyCell, isSelected: Bool, isUnlinked: Bool) -> some View {
-        Button {
+    /// A lineup row tapped: checks it in Select mode (a bare number has no
+    /// bench, so it can't be checked), else views that player.
+    private func tapLineupCell(_ cell: JerseyCell, isUnlinked: Bool) {
+        if isSelectingPlayers {
+            guard !isUnlinked else { return }
+            batchSelection.toggle(cell: cell.id)
+        } else {
             highlightedBenchId = nil
             viewedBatterId = cell.id
+        }
+    }
+
+    private func selectCheck(_ isChecked: Bool, enabled: Bool = true) -> some View {
+        Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(isChecked ? Color.blue : Color.secondary)
+            .opacity(enabled ? 1 : 0.3)
+            .frame(width: 18)
+            .accessibilityHidden(true)
+    }
+
+    private func jerseyChip(_ cell: JerseyCell, isSelected: Bool, isUnlinked: Bool) -> some View {
+        Button {
+            tapLineupCell(cell, isUnlinked: isUnlinked)
         } label: {
             // 25% smaller than the original 48x40, with the corner radius
             // and type scaled to match so a two-digit number still fits.
@@ -2109,7 +2273,7 @@ struct PitchEventDetailPopover: View {
             : "Batter \(cell.jerseyNumber)"
         )
         .accessibilityIdentifier("lineup.batter.\(cell.jerseyNumber)")
-        .accessibilityValue(isSelected ? "selected" : "")
+        .accessibilityValue(isSelected ? (isSelectingPlayers ? "checked" : "selected") : "")
     }
 
     private var activeLineupCell: JerseyCell? {
@@ -2501,6 +2665,19 @@ struct PitchEventDetailPopover: View {
         let showsGroups = lineupGroups.count > 1 || lineupGroups.contains { !$0.bench.isEmpty || !$0.archivedNames.isEmpty }
         if !lineupBatters.isEmpty || showsGroups {
             VStack(alignment: .leading, spacing: 10) {
+                if canSelectPlayers {
+                    HStack {
+                        Spacer()
+                        Button(isSelectingPlayers ? "Done" : "Select") {
+                            batchSelection = LineupBatchSelection()
+                            isSelectingPlayers.toggle()
+                            if isSelectingPlayers { highlightedBenchId = nil }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("lineup.select")
+                    }
+                }
                 HStack(alignment: .top, spacing: 10) {
                     if showsGroups {
                         ForEach(lineupGroups) { group in
@@ -2512,12 +2689,16 @@ struct PitchEventDetailPopover: View {
                 }
                 .frame(height: lineupColumnsHeight)
 
-                if let benchPlayer = highlightedBenchPlayer {
+                if isSelectingPlayers {
+                    batchActionRow
+                } else if let benchPlayer = highlightedBenchPlayer {
                     benchActionRow(benchPlayer)
                 } else if let selectedCell = selectedLineupCell {
                     batterActionRow(selectedCell)
                 } else {
-                    Text("Tap a player to edit them, see their hitting stats, or move them between the game and the bench.")
+                    Text(canSelectPlayers
+                         ? "Tap a player to edit them, see their hitting stats, or move them between the game and the bench. Select moves several at once."
+                         : "Tap a player to edit them, see their hitting stats, or move them between the game and the bench.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -2551,14 +2732,20 @@ struct PitchEventDetailPopover: View {
             }
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 6) {
-                    rowCaption("In Game")
+                    sectionCaption("In Game", allIds: isSelectingPlayers ? group.cells.map(\.id).filter { !unlinkedBatterIds.contains($0) } : [],
+                                   isAllChecked: { ids in ids.allSatisfy(batchSelection.cellIds.contains) },
+                                   toggleAll: { ids in batchSelection.toggleAll(cells: ids) },
+                                   identifier: "lineup.allInGame.\(group.id)")
                     if group.cells.isEmpty {
                         emptyRowNote("No one in the game yet.")
                     } else {
                         lineupList(group.cells)
                     }
                     if !group.bench.isEmpty {
-                        rowCaption("Bench")
+                        sectionCaption("Bench", allIds: isSelectingPlayers ? group.bench.map(\.id) : [],
+                                       isAllChecked: { ids in ids.allSatisfy(batchSelection.benchIds.contains) },
+                                       toggleAll: { ids in batchSelection.toggleAll(bench: ids) },
+                                       identifier: "lineup.allBench.\(group.id)")
                             .padding(.top, 6)
                         benchList(group.bench)
                     }
@@ -2574,7 +2761,7 @@ struct PitchEventDetailPopover: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if !group.cells.isEmpty {
+            if !group.cells.isEmpty, !isSelectingPlayers {
                 orderControls(group)
             }
         }
@@ -2619,12 +2806,22 @@ struct PitchEventDetailPopover: View {
     private func benchList(_ players: [LineupBenchPlayer]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(players) { player in
-                let isSelected = player.id == highlightedBenchId
+                let isSelected = isSelectingPlayers
+                    ? batchSelection.benchIds.contains(player.id)
+                    : player.id == highlightedBenchId
                 Button {
-                    highlightedBenchId = isSelected ? nil : player.id
+                    if isSelectingPlayers {
+                        batchSelection.toggle(bench: player.id)
+                    } else {
+                        highlightedBenchId = isSelected ? nil : player.id
+                    }
                 } label: {
                     HStack(spacing: 6) {
-                        Color.clear.frame(width: 18, height: 1)
+                        if isSelectingPlayers {
+                            selectCheck(isSelected)
+                        } else {
+                            Color.clear.frame(width: 18, height: 1)
+                        }
                         Text(player.label)
                             .font(.subheadline.weight(.semibold))
                             .minimumScaleFactor(0.7)
@@ -2653,10 +2850,64 @@ struct PitchEventDetailPopover: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(player.name), on the bench")
+                .accessibilityIdentifier("lineup.bench.\(player.label)")
+                .accessibilityValue(isSelected ? (isSelectingPlayers ? "checked" : "selected") : "")
             }
         }
         .padding(.horizontal, 2)
         .padding(.vertical, 4)
+    }
+
+    /// "In Game" / "Bench", with an All / None toggle in Select mode.
+    private func sectionCaption<ID: Hashable>(_ title: String, allIds: [ID], isAllChecked: ([ID]) -> Bool,
+                                              toggleAll: @escaping ([ID]) -> Void, identifier: String) -> some View {
+        HStack(spacing: 6) {
+            rowCaption(title)
+            if !allIds.isEmpty {
+                Spacer(minLength: 4)
+                Button(isAllChecked(allIds) ? "None" : "All") { toggleAll(allIds) }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier(identifier)
+            }
+        }
+    }
+
+    /// Select mode's actions: bench every checked player in the game, put
+    /// every checked bench player in - each one lineup write.
+    private var batchActionRow: some View {
+        let benchable = Set(lineupBatters.map(\.id)).subtracting(unlinkedBatterIds)
+        let toBench = batchSelection.cellsToBench(from: lineupBatters, benchable: benchable)
+        let toPutIn = batchSelection.playersToPutIn(from: lineupGroups.flatMap(\.bench))
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Check players, then move them all at once.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            HStack(spacing: 8) {
+                if let onBenchLineupBatters {
+                    batterLabelButton(toBench.isEmpty ? "Bench" : "Bench \(toBench.count)",
+                                      systemImage: "arrow.down", fills: true) {
+                        onBenchLineupBatters(toBench)
+                        batchSelection = LineupBatchSelection()
+                        isSelectingPlayers = false
+                    }
+                    .disabled(toBench.isEmpty)
+                    .accessibilityIdentifier("lineup.batchBench")
+                }
+                if let onPutInGameMany {
+                    batterLabelButton(toPutIn.isEmpty ? "Put In Game" : "Put \(toPutIn.count) In Game",
+                                      systemImage: "arrow.up", fills: true) {
+                        onPutInGameMany(toPutIn)
+                        batchSelection = LineupBatchSelection()
+                        isSelectingPlayers = false
+                    }
+                    .disabled(toPutIn.isEmpty)
+                    .accessibilityIdentifier("lineup.batchPutIn")
+                }
+            }
+        }
     }
 
     private func benchActionRow(_ player: LineupBenchPlayer) -> some View {
@@ -3479,6 +3730,7 @@ struct PitchResultSheet: View {
                     },
                     template: nil,
                     pitcherName: selectedPlayerName,
+                    defense: target.defense ?? [],
                     initialFieldingOuts: target.fieldingOuts,
                     initialErrorPositions: target.errorPositions,
                     savedPlay: target.play

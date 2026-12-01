@@ -329,3 +329,60 @@ describe("R12 adding, editing and deleting single games", () => {
     await assertFails(setDoc(doc(db("coach"), `teams/${TEAM}/games/g2`), { kind: "game" }));
   });
 });
+
+// Approved 2026-11-30 (practices and events): teams/{teamId}/events.
+//   R13 members read the team's practices and events; outsiders and removed
+//       members can't
+//   R14 the creator and Schedulers add, edit and delete; Families can't;
+//       outsiders can't; the team id must match
+const event = (extra = {}) => ({ teamId: TEAM, kind: "practice", title: "", canceled: false, ...extra });
+
+describe("R13 reading practices and events", () => {
+  beforeEach(() => put(`teams/${TEAM}/events/e1`, event()));
+
+  it("the creator and every member read them", async () => {
+    for (const uid of ["coach", "helper", "family"]) {
+      await assertSucceeds(getDoc(doc(db(uid), `teams/${TEAM}/events/e1`)));
+      await assertSucceeds(getDocs(collection(db(uid), `teams/${TEAM}/events`)));
+    }
+  });
+
+  it("outsiders can't", async () => {
+    await assertFails(getDoc(doc(db("stranger"), `teams/${TEAM}/events/e1`)));
+    await assertFails(getDocs(collection(db("stranger"), `teams/${TEAM}/events`)));
+  });
+
+  it("a removed member can't any more", async () => {
+    await admin((f) => deleteDoc(doc(f, `teams/${TEAM}/members/family`)));
+    await assertFails(getDoc(doc(db("family"), `teams/${TEAM}/events/e1`)));
+  });
+});
+
+describe("R14 adding, editing and deleting practices and events", () => {
+  beforeEach(() => put(`teams/${TEAM}/events/e1`, event()));
+
+  it("the creator and a Scheduler add, edit and delete", async () => {
+    await assertSucceeds(setDoc(doc(db("coach"), `teams/${TEAM}/events/e2`), event()));
+    await assertSucceeds(setDoc(doc(db("helper"), `teams/${TEAM}/events/e3`), event({ kind: "other", title: "Team photos" })));
+    await assertSucceeds(updateDoc(doc(db("helper"), `teams/${TEAM}/events/e1`), { canceled: true }));
+    await assertSucceeds(deleteDoc(doc(db("helper"), `teams/${TEAM}/events/e1`)));
+    await assertSucceeds(deleteDoc(doc(db("coach"), `teams/${TEAM}/events/e2`)));
+  });
+
+  it("a Family can't", async () => {
+    await assertFails(setDoc(doc(db("family"), `teams/${TEAM}/events/e2`), event()));
+    await assertFails(updateDoc(doc(db("family"), `teams/${TEAM}/events/e1`), { canceled: true }));
+    await assertFails(deleteDoc(doc(db("family"), `teams/${TEAM}/events/e1`)));
+  });
+
+  it("an outsider can't", async () => {
+    await assertFails(setDoc(doc(db("stranger"), `teams/${TEAM}/events/e2`), event()));
+    await assertFails(updateDoc(doc(db("stranger"), `teams/${TEAM}/events/e1`), { canceled: true }));
+    await assertFails(deleteDoc(doc(db("stranger"), `teams/${TEAM}/events/e1`)));
+  });
+
+  it("the team id must be this team", async () => {
+    await assertFails(setDoc(doc(db("coach"), `teams/${TEAM}/events/e2`), event({ teamId: OTHER })));
+    await assertFails(setDoc(doc(db("coach"), `teams/${TEAM}/events/e2`), { kind: "practice" }));
+  });
+});

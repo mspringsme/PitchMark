@@ -20,6 +20,7 @@
 //
 
 import Foundation
+import CoreGraphics
 
 struct FieldingOut: Codable, Hashable {
     /// `FieldingPlay.batterKey` for the batter, else the base the runner
@@ -149,5 +150,80 @@ enum FieldingPlay {
         var parts = (outs ?? []).map { notation($0, descriptor: descriptor) }
         parts += (errors ?? []).compactMap(number).map { "E\($0)" }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+}
+
+/// Who probably fielded a play (2026-11-29): tappable hints on the Fielded
+/// by rows, worked out from where the ball was tapped on the field and the
+/// play on the bases. Never written on their own - the coach taps a hint
+/// to use it (user's call).
+enum FieldingSuggestion {
+    /// The position nearest a field tap. `tap` is 0-1 of the whole field
+    /// picture (FieldImage2, 596 x 842) - the result sheet's tap space.
+    /// Spots come from the field positions screen, which is the same
+    /// picture cropped to the 464 pt square at (65.5, 159).
+    static func fielder(nearest tap: CGPoint?) -> String? {
+        guard let tap else { return nil }
+        let image = CGSize(width: 596, height: 842)
+        let crop = CGRect(x: 65.5, y: 159, width: 464, height: 464)
+        let point = CGPoint(x: tap.x * image.width, y: tap.y * image.height)
+        var best: (position: String, distance: CGFloat)? = nil
+        for position in FieldingPlay.positions {
+            guard let spot = FieldPositionsView.spots[position] else { continue }
+            let center = CGPoint(x: crop.minX + spot.x * crop.width, y: crop.minY + spot.y * crop.height)
+            let distance = hypot(center.x - point.x, center.y - point.y)
+            if best == nil || distance < best!.distance { best = (position, distance) }
+        }
+        return best?.position
+    }
+
+    /// Who takes the throw at a base on a ground ball fielded by `fielder`:
+    /// 2nd is the 2B on a ball to the left side, else the SS (6-4, 4-6).
+    static func cover(base: Int, fielder: String) -> String {
+        switch base {
+        case Base.first: return "1B"
+        case Base.second: return ["SS", "3B", "LF"].contains(fielder) ? "2B" : "SS"
+        case Base.third: return "3B"
+        default: return "C"
+        }
+    }
+
+    /// Fielders per out slot (keyed like the answers). Slots are in the
+    /// sheet's order - lead runner first, the batter last - which is the
+    /// order a double play happens in.
+    static func outs(slots: [FieldingPlay.OutSlot], fielder: String?, descriptor: String?) -> [String: [String]] {
+        guard let fielder, FieldingPlay.positions.contains(fielder) else { return [:] }
+        let caught = ["fly", "pop", "line"].contains { descriptor?.lowercased().contains($0) == true }
+        var result: [String: [String]] = [:]
+        var lastPutout: String? = nil
+        for slot in slots {
+            let sequence: [String]
+            if slot.runner == FieldingPlay.batterKey {
+                if caught {
+                    sequence = [fielder]
+                } else if let pivot = lastPutout {
+                    sequence = pivot == "1B" ? ["1B"] : [pivot, "1B"]
+                } else {
+                    sequence = fielder == "1B" ? ["1B"] : [fielder, "1B"]
+                }
+            } else {
+                guard let from = Int(slot.runner) else { continue }
+                // Caught ball: doubled off the base they left. Ground ball:
+                // forced at the next one.
+                let base = caught ? from : from + 1
+                let thrower = lastPutout ?? fielder
+                let taker = cover(base: base, fielder: fielder)
+                sequence = thrower == taker ? [taker] : [thrower, taker]
+            }
+            result[slot.runner] = sequence
+            lastPutout = sequence.last
+        }
+        return result
+    }
+
+    /// The error hint: whoever was nearest the ball.
+    static func errors(showsErrors: Bool, fielder: String?) -> [String] {
+        guard showsErrors, let fielder, FieldingPlay.positions.contains(fielder) else { return [] }
+        return [fielder]
     }
 }

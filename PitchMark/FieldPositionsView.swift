@@ -67,13 +67,17 @@ struct FieldPositionsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
+                // Large and low on the screen (2026-11-29, user's call).
+                Spacer(minLength: 0)
                 if !unplaced.isEmpty {
                     Text("Not placed: " + unplaced.map { $0.jerseyNumber }.joined(separator: ", "))
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(.primary)
                         .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, 24)
+                        .accessibilityIdentifier("fieldPositions.notPlaced")
                 }
-                Spacer(minLength: 0)
             }
             .padding()
             .navigationTitle(title)

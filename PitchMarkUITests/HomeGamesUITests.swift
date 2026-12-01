@@ -36,7 +36,7 @@ final class HomeGamesUITests: XCTestCase {
         add.tap()
         let kinds = app.segmentedControls["newGame.kindOfNew"]
         XCTAssertTrue(kinds.waitForExistence(timeout: 5))
-        for title in ["Game", "Tournament", "Practice"] {
+        for title in ["Game", "Tournament", "Practice", "Pitching"] {
             XCTAssertTrue(kinds.buttons[title].exists, "+ offers \(title)")
         }
         XCTAssertTrue(app.segmentedControls["newGame.kind"].exists, "Game / Friendly / Scrimmage")

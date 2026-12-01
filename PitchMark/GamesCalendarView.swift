@@ -48,20 +48,25 @@ struct GamesCalendarView: View {
     /// Scheduled games not tracked yet (2026-11-24): an outlined dot, and
     /// tapping one opens its card (when, where, Track).
     var scheduled: [TeamSchedule.Entry] = []
+    /// Practices and events (2026-11-30): an outlined dot like a scheduled
+    /// game; a tap opens the event's card.
+    var events: [TeamEvent] = []
 
     @Environment(\.dismiss) private var dismiss
     @State private var month: Date
     @State private var selectedDay: Date? = nil
     @State private var viewingScheduled: TeamSchedule.Entry? = nil
+    @State private var viewingEvent: TeamEvent? = nil
 
     private let calendar = Calendar.current
 
     init(games: [Game], title: @escaping (Game) -> String, onOpen: @escaping (Game) -> Void,
-         scheduled: [TeamSchedule.Entry] = []) {
+         scheduled: [TeamSchedule.Entry] = [], events: [TeamEvent] = []) {
         self.games = games
         self.title = title
         self.onOpen = onOpen
         self.scheduled = scheduled
+        self.events = events
         _month = State(initialValue: GameCalendar.initialMonth(games: games, today: Date(), calendar: .current))
     }
 
@@ -79,7 +84,8 @@ struct GamesCalendarView: View {
 
     var body: some View {
         let byDay = GameCalendar.gamesByDay(games, calendar: calendar)
-        let marks = TeamSchedule.dayMarks(tracked: games, scheduled: scheduled, calendar: calendar)
+        var marks = TeamSchedule.dayMarks(tracked: games, scheduled: scheduled, calendar: calendar)
+        let _ = events.forEach { marks[calendar.startOfDay(for: $0.start), default: TeamSchedule.DayMarks()].scheduled += 1 }
         NavigationView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -96,6 +102,7 @@ struct GamesCalendarView: View {
                     }
                     dayGames(byDay)
                     dayScheduled
+                    dayEvents
                 }
                 .padding()
             }
@@ -109,6 +116,31 @@ struct GamesCalendarView: View {
         }
         .appSheet(item: $viewingScheduled) { entry in
             TourneyGameCardSheet(game: entry.game, venue: entry.venue, meetSpots: [])
+        }
+        .appSheet(item: $viewingEvent) { event in
+            TeamEventCard(event: event)
+        }
+    }
+
+    /// The selected day's practices and events.
+    @ViewBuilder
+    private var dayEvents: some View {
+        if let selectedDay {
+            let items = events.filter { calendar.isDate($0.start, inSameDayAs: selectedDay) }
+                .sorted { $0.start < $1.start }
+            if !items.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Practices & Events")
+                        .font(.headline)
+                    ForEach(items) { event in
+                        TeamEventRow(event: event) { viewingEvent = event }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                    }
+                }
+            }
         }
     }
 

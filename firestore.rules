@@ -55,15 +55,6 @@ service cloud.firestore {
       );
     }
 
-    function activeOwnerUid(data) {
-      return data.keys().hasAny(['claimedByUid']) && data.claimedByUid != null
-        ? data.claimedByUid
-        : data.ownerUid;
-    }
-
-    function isActiveOwner(data) {
-      return signedIn() && activeOwnerUid(data) == uid();
-    }
 
     function isRetailAdmin() {
       return signedIn()
@@ -185,27 +176,10 @@ service cloud.firestore {
     // TOP-LEVEL PITCHERS: /pitchers/{pitcherId}
     // ─────────────────────────────────────────────
     match /pitchers/{pitcherId} {
-      function redeemedPitcherInvite(data) {
-        let path = /databases/$(database)/documents/pitcherInviteTokens/$(data.inviteToken);
-        return data.inviteToken is string
-          && exists(path)
-          && get(path).data.pitcherId == pitcherId
-          && get(path).data.get("redeemedByUid", null) == uid()
-          && notExpired(get(path).data);
-      }
-
-      allow get: if signedIn()
-        && (
-          resource.data.ownerUid == uid()
-          || sharedWithMe(resource.data)
-          || resource.data.claimedByUid == uid()
-        );
-      allow list: if signedIn()
-        && (
-          resource.data.ownerUid == uid()
-          || sharedWithMe(resource.data)
-          || resource.data.claimedByUid == uid()
-        );
+      // Owner-only (2026-11-30): pitcher sharing - invites, sharedWith,
+      // Reclaim's claimedByUid - was removed. Those fields may still be on
+      // old documents (and older builds still write them) but grant nothing.
+      allow get, list: if signedIn() && resource.data.ownerUid == uid();
 
       allow create: if signedIn()
         && request.resource.data.ownerUid == uid();
@@ -217,29 +191,7 @@ service cloud.firestore {
 
       allow update: if renamedViaOpponentRow("pitcherId", pitcherId);
 
-      allow update: if signedIn()
-        && (
-          resource.data.ownerUid == uid()
-          || isActiveOwner(resource.data)
-          || (
-            sharedWithMe(resource.data)
-            && request.writeFields.hasOnly(["claimedByUid"])
-            && request.resource.data.claimedByUid == uid()
-          )
-          || (
-            // Adding yourself to sharedWith takes an invite for THIS
-            // pitcher that you have just redeemed (joinPitcherByInviteToken
-            // burns it first, then names it here). Knowing a pitcher's id is
-            // not enough - every live-room pitch carries it.
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(["sharedWith", "inviteToken"])
-            && request.resource.data.sharedWith.size() >= resource.data.get("sharedWith", []).size()
-            && request.resource.data.sharedWith.hasAll(resource.data.get("sharedWith", []))
-            && request.resource.data.sharedWith.hasAny([uid()])
-            && redeemedPitcherInvite(request.resource.data)
-          )
-        );
-
-      allow delete: if signedIn()
+      allow update, delete: if signedIn()
         && resource.data.ownerUid == uid();
 
       match /pitchEvents/{eventId} {
@@ -247,30 +199,13 @@ service cloud.firestore {
           return get(/databases/$(database)/documents/pitchers/$(pitcherId)).data;
         }
 
-        allow get, list: if signedIn()
-          && (
-            pitcherDoc().ownerUid == uid()
-            || sharedWithMe(pitcherDoc())
-            || isActiveOwner(pitcherDoc())
-          );
+        allow get, list: if signedIn() && pitcherDoc().ownerUid == uid();
 
         allow create: if signedIn()
-          && (
-            isActiveOwner(pitcherDoc())
-            || sharedWithMe(pitcherDoc())
-          )
+          && pitcherDoc().ownerUid == uid()
           && request.resource.data.createdByUid == uid();
 
-        // A shared collaborator could create rows here but never correct one,
-        // so an edited outcome or an undone pitch never reached the pitcher's
-        // career record and it drifted from the game record permanently. They
-        // may now maintain the rows they wrote - and only those - which is the
-        // same shape liveGames/pitchEvents already uses below.
-        allow update, delete: if signedIn()
-          && (
-            isActiveOwner(pitcherDoc())
-            || (sharedWithMe(pitcherDoc()) && resource.data.createdByUid == uid())
-          );
+        allow update, delete: if signedIn() && pitcherDoc().ownerUid == uid();
       }
 
       match /stats/{scopeId} {
@@ -278,12 +213,7 @@ service cloud.firestore {
           return get(/databases/$(database)/documents/pitchers/$(pitcherId)).data;
         }
 
-        allow get, list: if signedIn()
-          && (
-            pitcherDoc().ownerUid == uid()
-            || sharedWithMe(pitcherDoc())
-            || isActiveOwner(pitcherDoc())
-          );
+        allow get, list: if signedIn() && pitcherDoc().ownerUid == uid();
 
         // Only server (Cloud Functions) should write stats
         allow create, update, delete: if isRetailAdmin();
@@ -350,44 +280,9 @@ service cloud.firestore {
     // PITCHER INVITE TOKENS: /pitcherInviteTokens/{token}
     // ─────────────────────────────────────────────
     match /pitcherInviteTokens/{token} {
-      // get stays open to any signed-in user: the redeemer is by definition
-      // NOT the owner, and holding the 12-char token is the credential. An
-      // expired token reads as absent to everyone but its owner, the same
-      // shape the live-session join artifacts use above.
-      allow get: if signedIn()
-        && (
-          resource == null
-          || notExpired(resource.data)
-          || resource.data.ownerUid == uid()
-        );
-
-      // Owner-scoped list, so revokePitcherSharing can find the outstanding
-      // tokens for a pitcher and delete them. Evaluated per candidate
-      // document against resource.data - request.query.where() is not real
-      // rules syntax, so the client query must carry the matching
-      // whereField("ownerUid", ...) or the whole list is denied.
-      allow list: if signedIn() && resource.data.ownerUid == uid();
-
-      allow create: if signedIn()
-        && request.resource.data.ownerUid == uid()
-        && request.resource.data.pitcherId is string;
-
-      allow update, delete: if signedIn()
-        && resource != null
-        && resource.data.ownerUid == uid();
-
-      // A redeemer may burn the token they just used - only those two
-      // fields, and only while it is unredeemed. Holding the token already
-      // lets them redeem it, so this grants no new access; it is what makes
-      // an invite single-use without routing redemption through a Cloud
-      // Function (the owner-only rule above cannot do it: the redeemer is
-      // never the owner).
-      allow update: if signedIn()
-        && resource != null
-        && !(resource.data.keys().hasAny(['redeemedByUid']))
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['redeemedByUid', 'redeemedAt'])
-        && request.resource.data.redeemedByUid == uid();
+      // Pitcher sharing was removed (2026-11-30): closed to everyone. The
+      // documents left over are deleted with their owner's account.
+      allow read, write: if false;
     }
 
     // ─────────────────────────────────────────────
@@ -516,6 +411,17 @@ service cloud.firestore {
       // as team tourneys; a mistaken entry may be deleted (no stats yet -
       // a called-off game is marked canceled instead).
       match /games/{gameId} {
+        allow get, list: if signedIn() && (isTeamCreator() || isTeamMember());
+        allow create, update: if signedIn()
+          && isTeamPublisherOf(teamId)
+          && request.resource.data.teamId == teamId;
+        allow delete: if signedIn() && isTeamPublisherOf(teamId);
+      }
+
+      // Practices and other team events (2026-11-30): beside the games,
+      // never tracked. Same readers and writers as single games; a
+      // mistaken entry may be deleted, a called-off one is canceled.
+      match /events/{eventId} {
         allow get, list: if signedIn() && (isTeamCreator() || isTeamMember());
         allow create, update: if signedIn()
           && isTeamPublisherOf(teamId)

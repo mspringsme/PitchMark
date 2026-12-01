@@ -56,12 +56,10 @@ final class FieldingUITests: XCTestCase {
         // A ground ball to the left side of the infield, then Out.
         let field = app.otherElements["result.field"]
         XCTAssertTrue(field.waitForExistence(timeout: 5), "field")
-        var attempts = 0
-        while !field.isHittable && attempts < 6 {
-            sheet.swipeUp(velocity: .slow)
-            attempts += 1
-        }
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.40, dy: 0.62)).tap()
+        // The shortstop area - clearly fair (FieldTap.swift scrolls the point
+        // itself into view; 0.62 sat beside the plate and turned foul, 0.48
+        // is inside the 3rd-base bag's tap area).
+        field.tapField(at: CGVector(dx: 0.40, dy: 0.40), scrolling: sheet)
         tapWhenHittable(app.buttons["Out"].firstMatch, in: sheet)
 
         // Fielded by: SS, then 1B.
@@ -112,12 +110,10 @@ final class FieldingUITests: XCTestCase {
 
         let field = app.otherElements["result.field"]
         XCTAssertTrue(field.waitForExistence(timeout: 5), "field")
-        var attempts = 0
-        while !field.isHittable && attempts < 6 {
-            sheet.swipeUp(velocity: .slow)
-            attempts += 1
-        }
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.40, dy: 0.62)).tap()
+        // The shortstop area - clearly fair (FieldTap.swift scrolls the point
+        // itself into view; 0.62 sat beside the plate and turned foul, 0.48
+        // is inside the 3rd-base bag's tap area).
+        field.tapField(at: CGVector(dx: 0.40, dy: 0.40), scrolling: sheet)
 
         // Bases: batter to 1st, credit FC - the runner from 1st goes out.
         tapWhenHittable(app.buttons["1st"].firstMatch, in: sheet)

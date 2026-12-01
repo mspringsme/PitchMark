@@ -31,6 +31,10 @@ struct TeamPageView: View {
     @State private var editing: TeamScheduledGame? = nil
     @State private var isNewGame = false
     @State private var viewing: TeamSchedule.Entry? = nil
+    /// Practices and events (TeamEvent.swift).
+    @State private var editingEvent: TeamEvent? = nil
+    @State private var isNewEvent = false
+    @State private var viewingEvent: TeamEvent? = nil
     @State private var showLeave = false
     @StateObject private var extras = RosterExtrasPresentation()
     @Environment(\.dismiss) private var dismiss
@@ -39,7 +43,8 @@ struct TeamPageView: View {
     private var teamName: String { store.teamName(teamId) ?? team?.nameWithClass ?? "Team" }
 
     var body: some View {
-        let parts = TeamSchedule.split(store.schedule(teamId: teamId), now: Date())
+        let parts = TeamScheduleRows.split(entries: store.schedule(teamId: teamId),
+                                           events: store.events(teamId: teamId), now: Date())
         List {
             Section {
                 if canEdit {
@@ -50,28 +55,31 @@ struct TeamPageView: View {
                         Label("Add Game", systemImage: "plus.circle.fill")
                     }
                     .accessibilityIdentifier("teamSchedule.addGame")
+                    Button {
+                        isNewEvent = true
+                        editingEvent = TeamEvent(teamId: teamId, start: TeamPageView.nextHour())
+                    } label: {
+                        Label("Add Practice / Event", systemImage: "figure.run.circle.fill")
+                    }
+                    .accessibilityIdentifier("teamSchedule.addEvent")
                 }
                 if parts.upcoming.isEmpty {
-                    Text("No games coming up.")
+                    Text("Nothing coming up.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
-                ForEach(parts.upcoming) { entry in
-                    TeamScheduleRow(entry: entry) { open(entry) }
-                }
+                ForEach(parts.upcoming) { row in scheduleRow(row) }
             } header: {
                 Text("Team Schedule")
             } footer: {
                 Text(canEdit
-                     ? "Games here and in your team's tourneys. Everyone on the team sees changes on their own."
-                     : "Kept up to date by your coach - every tourney and game.")
+                     ? "Games, practices and your team's tourneys. Everyone on the team sees changes on their own."
+                     : "Kept up to date by your coach - every tourney, game and practice.")
             }
             if !parts.past.isEmpty {
                 Section {
-                    DisclosureGroup("Past games (\(parts.past.count))", isExpanded: $showPast) {
-                        ForEach(parts.past) { entry in
-                            TeamScheduleRow(entry: entry) { open(entry) }
-                        }
+                    DisclosureGroup("Past (\(parts.past.count))", isExpanded: $showPast) {
+                        ForEach(parts.past) { row in scheduleRow(row) }
                     }
                 }
             }
@@ -99,6 +107,15 @@ struct TeamPageView: View {
         .appSheet(item: $viewing) { entry in
             TourneyGameCardSheet(game: entry.game, venue: entry.venue, meetSpots: [])
         }
+        .appSheet(item: $editingEvent, chrome: .handle) { event in
+            TeamEventEditor(event: event, isNew: isNewEvent,
+                            teams: [.init(id: teamId, name: teamName, canEdit: true)],
+                            onSave: { store.saveTeamEvent($0) },
+                            onDelete: { store.deleteTeamEvent($0) })
+        }
+        .appSheet(item: $viewingEvent) { event in
+            TeamEventCard(event: event, teamName: teamName)
+        }
         .modifier(OptionalRosterExtras(enabled: showsTeamExtras, presentation: extras, team: team, players: players))
         .appConfirmationDialog(
             isPresented: $showLeave,
@@ -116,6 +133,23 @@ struct TeamPageView: View {
             },
             secondaryTitle: "Cancel"
         )
+    }
+
+    @ViewBuilder
+    private func scheduleRow(_ row: TeamScheduleRows.Row) -> some View {
+        switch row {
+        case .game(let entry):
+            TeamScheduleRow(entry: entry) { open(entry) }
+        case .event(let event):
+            TeamEventRow(event: event) {
+                if canEdit {
+                    isNewEvent = false
+                    editingEvent = event
+                } else {
+                    viewingEvent = event
+                }
+            }
+        }
     }
 
     /// A single game opens its editor for the coach and Schedulers; any
@@ -335,7 +369,8 @@ struct HomeGamesCalendar: View {
 
     var body: some View {
         GamesCalendarView(games: games, title: title, onOpen: onOpen,
-                          scheduled: TeamSchedule.calendarEntries(store.allScheduled, trackedGames: games))
+                          scheduled: TeamSchedule.calendarEntries(store.allScheduled, trackedGames: games),
+                          events: store.teamEvents)
             .environment(\.tourneyStartGame, onTrack)
             .task(id: authManager.user?.uid) {
                 guard let uid = authManager.user?.uid else { return }

@@ -27,6 +27,28 @@ struct TrackerSelectionMemory: Codable, Equatable {
     /// none.
     var keyChoices: [String: String]? = nil
 
+    /// Pitchers the coach chose for a side in this game who aren't on its
+    /// roster's pitcher list - a sub picked from All Teams' Players, or a
+    /// player put at P (SideScope.pitcher). Keyed by side; optional -
+    /// memories saved before have none.
+    var chosenPitcherIds: [String: [String]]? = nil
+
+    var chosenPitchers: [GameSide: Set<String>] {
+        var result: [GameSide: Set<String>] = [:]
+        for (raw, ids) in chosenPitcherIds ?? [:] {
+            if let side = GameSide(rawValue: raw) { result[side] = Set(ids) }
+        }
+        return result
+    }
+
+    /// Marks a pitcher as this side's (and no longer the other side's).
+    mutating func choosePitcher(_ pitcherId: String, for side: GameSide) {
+        var all = chosenPitcherIds ?? [:]
+        for key in all.keys { all[key]?.removeAll { $0 == pitcherId } }
+        all[side.rawValue, default: []].append(pitcherId)
+        chosenPitcherIds = all
+    }
+
     func keyChoice(for pitcherId: String) -> String? { keyChoices?[pitcherId] }
 
     mutating func setKeyChoice(_ stored: String?, for pitcherId: String) {

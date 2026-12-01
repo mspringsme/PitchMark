@@ -208,12 +208,11 @@ field by field is how tracking mode, catcher's estimate, hitter link,
 author, count and markers were lost.
 
 **Knowing a document's id is never a credential (2026-10-31).** Joining a
-live room (`participants/{uid}`), adding yourself to a pitcher's
-`sharedWith`, and joining a team (`members/{uid}`) each require the write
-to name a code or invite the rules can check: `joinCode`/`inviteToken`
-(or `displayInviteToken`) for this room, unexpired; a pitcher invite for
-this pitcher that you redeemed; a team invite for this team that you
-redeemed, granting the roles you write. Invites are burned first, then
+live room (`participants/{uid}`) and joining a team (`members/{uid}`)
+each require the write to name a code or invite the rules can check:
+`joinCode`/`inviteToken` (or `displayInviteToken`) for this room,
+unexpired; a team invite for this team that you redeemed, granting the
+roles you write. (Pitcher invites were removed with pitcher sharing.) Invites are burned first, then
 named. A partner's credential is remembered per room
 (`LiveJoinCredential`) and in the joined-session bookmark, because
 presence is deleted and recreated in ordinary use. App Store builds from
@@ -1533,3 +1532,163 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
   `CardReplayPresenter` on the game tab - the Display never sets it.
 - `-UITestPitchReplay` (+ `-UITestPitchReplayLefty`,
   `-UITestPitchReplayFrames` for stills before/at/after contact).
+
+## Game setup round (2026-11-29)
+
+- **Teams screen:** Roster, Show Removed and Add Player are on top; the
+  buttons say "Fielding Stats" / "Batting Stats".
+- **New-game team menus group by Teams-list side** (`TeamPickerOrder`,
+  HomeGames.swift): Our team = My Teams then Opponents, Opponent = the
+  reverse, each by name. Callers pass `mineTeamIds`
+  (`TeamSidesStore.mineTeamIds`); nil = one list.
+- **`saveGame` keeps a new game's lineup** (`AuthManager.gameForSave`).
+  It used to empty `jerseyNumbers` on every new game - which threw away
+  the starting lineup (everyone landed on the bench, found on device
+  2026-11-29) and a lineup scanned on the new-game card. The tracker's
+  own New Game now starts from `[]` instead of copying the open game's.
+- **A new game starts with everyone in it** (`NewGameLineup`,
+  NewGameLineup.swift): both rosters' active batting players, by jersey,
+  written into the Game *before* its first save
+  (`AuthManager.fillNewGameLineup`) - never added by the tracker later,
+  which would race its lineup load. All three create paths go through it
+  (Home's card, Start Tracking, the tracker's own New Game). The first
+  open on this phone opens the gear sheet (`markOpensLineup` /
+  `takeOpensLineup`).
+- **The game's pitcher picker is team-scoped** (`PitcherPickerScope`,
+  `PitcherTeamScope` on `PlayerPickerSheet`): Pitchers / Players of the
+  pitching team, or All Teams' Players for a sub. Its "New Pitcher on
+  X" is a compact capsule (`compactTopActions`).
+- **Chosen pitchers belong to their side** (`TrackerSelectionMemory.chosenPitcherIds`,
+  `SideScope.pitcher(chosen:)`, tracker's `pitcherBelongs`): a sub, or
+  whoever was put at P, passes the side check, so a side switch brings
+  them back instead of clearing them. Use `pitcherBelongs`, not bare
+  `SideScope.pitcher`, in the tracker.
+- **Putting a player at P installs them** (`PitcherPositionRule`,
+  `installPitchersPlacedAtP` from `saveFieldPositions`): remembered as
+  that side's pitcher, applied now if that side is pitching; a side
+  switch with nobody remembered falls back to the team's P. A partner's
+  P change arriving through the room (`applyRoomLineup`) doesn't install.
+- **Result sheet:** Fielded by sits between the count and the field,
+  always shown, grayed (`fielding.inactive`) when nothing needs
+  crediting, chips in a 5-column grid. Refresh is under the field
+  (`result.refresh`). The stage label and the outcome row's arrow are gone.
+- **Fielded by hints** (`FieldingSuggestion`, FieldingPlay.swift):
+  nearest position to the field tap (spots from `FieldPositionsView.spots`
+  mapped into FieldImage2 space), played out on the outs - ground ball
+  fielder → 1B, caught ball alone, force to the coverer (6-4 / 4-6), DP
+  through the pivot. **Hints only (user's call): the coach taps one to
+  use it; never fill the answers yourself.** Chips show who plays each
+  position (`defense:` on the sheet).
+- **UI tests tap the result field with `tapField(at:scrolling:)`**
+  (PitchMarkUITests/FieldTap.swift), which scrolls the *point* clear of
+  the sticky bar, at (0.40, 0.40) - shortstop area, fair. 0.62 is beside
+  the plate (foul) and 0.48 is inside the 3rd-base bag's tap area: the
+  bags swallow field taps near them even in the spray stage (existing
+  behavior, not changed).
+- **Lineup sheet Select mode** (`LineupBatchSelection`, CalledPitchRecord
+  .swift): Select → check players in the game and on the bench (All /
+  None per list) → "Bench N" / "Put N In Game", one lineup write each way
+  (`benchBattersFromDetail`, `putBenchPlayersInGame`,
+  `persistLineupRemoval(cellIds:)`). A bare number can't be checked (it
+  has no bench). Plain taps outside Select still only *view* a player.
+  `-UITestBench` seeds Hawks #21-24 (two in, two benched; rosters are
+  never reloaded under it).
+- **The pitcher picker's scopes are separate pills** (`PitcherScopeChips`)
+  - in one segmented capsule they blended together (user).
+- **The coach / scorer can replay the field animation** (user's call):
+  a Play capsule beside Pitch on any card with a ball in play or runner
+  moves (`PitchCardReplay.field/hasField`), and on base-running cards
+  (`RunnerCardReplay`, environment `runnerCardReplay`). Both build the
+  feed's own event (`CardReplayRules.fieldPlan`), so they play what a
+  follower sees. Set by `CardReplayPresenter`; the Display never sets it.
+
+## Practices, Next tile, Players hub (2026-11-30)
+
+- **Practices and other team events** (`TeamEvent`, TeamEvent.swift;
+  views TeamEventViews.swift) live at `teams/{teamId}/events` - their
+  own collection and rule (user's call) so older builds never show a
+  practice as a game. Creator + Schedulers write, members read (rules
+  tests R13-R14). Rule DEPLOYED 2026-11-30. Kind Practice / Event, optional title, start, optional
+  end, place (venue search), spot, notes, Canceled. `TourneyStore`
+  listens per team beside the games (`teamEvents`, `saveTeamEvent`,
+  `deleteTeamEvent`).
+- They appear on the Team Schedule (`TeamScheduleRows` merges them with
+  games; Add Practice / Event), Home's Games list
+  (`HomeGameList.Item.event` - never `.tracked`/`.scheduled`, so nothing
+  offers Start Tracking) and the calendar (outlined dot, "Practices &
+  Events"). Home's + has "Practice" (team event, needs a team you
+  schedule for); the solo drill's segment is now "Pitching".
+- **Home's Next tile** (`NextUpTile`, `NextUp.pick`): top left, the
+  logo centred with an equal spacer. Soonest of Home's Games list items
+  (tracked, scheduled, events), skipping canceled; one started under 2h
+  ago still counts. Nothing = "Nothing scheduled", tap opens the + card.
+  `-UITestHomeSchedule` moves the demo game 3 days back so it isn't
+  "under way".
+- **Home's Players rows have no buttons** (user's call): larger text
+  (`PlayerDirectoryRowView(largeText:)`, Home only), a tap opens
+  `PlayerStatsHub` - the stats screen (Pitching / Hitting & Fielding
+  switch for two-way players) with the old gear menu (`playerRowMenu`)
+  and Moments along the top. `playerRowMenu(_:run:)` wraps every action:
+  the hub closes first, then the action runs, because those actions
+  present from Home's root and can't stack over the hub.
+  The actions are a 3-column grid of equal gray chips
+  (`HubChipButtonStyle`), not a sideways scroll; there's no Image chip -
+  the photo circle above the name (`PlayerPortraitButton`, via the stats
+  screens' `portrait:` slot) picks and crops in its own sheets, so the
+  hub stays open. A practice's team picker lists My Teams first
+  (`TeamPickerOrder.scheduleGroups`).
+
+## Pitcher sharing removed (2026-11-30, user's call)
+
+- The app grew teams, Schedulers, Families, live partners and feeds, so
+  per-pitcher coach-to-coach sharing (Share Pitcher, Reclaim, Copy, Stop
+  Sharing, pitcher invite links) is gone from the app and the rules.
+  A pitcher, its `pitchEvents` and `stats` are **owner-only** in the
+  rules; `/pitcherInviteTokens` is closed to everyone (rules tests:
+  access.test.mjs rules 6-11, eventCopies "only the owner").
+- `Pitcher.sharedWith` / `claimedByUid` stay in the model (old docs,
+  older builds still write them, and the live-partner opponent-pitcher
+  create rule checks their shape) but grant nothing;
+  `activeOwnerUid` is just `ownerUid`. Home lists only owned pitchers
+  (no `sharedWith` query - the rules would refuse it).
+- An old `pitchmark://pitcher?token=` link shows "Link No Longer Works".
+  `saveSharedPitcherEvent` is still the career-copy writer (old name).
+  Grid-key (template) sharing is separate and unchanged.
+- Rules DEPLOYED 2026-11-30 (with the practices rule); older App Store
+  builds' Share/Reclaim now fail, which is intended.
+- `accountDeletionTombstones` reads are now tested as live accounts too
+  (reading as the deleted user never reached the rule - `signedIn()`
+  refuses it first).
+
+## Home's Last / Live tile (2026-11-30)
+
+- **Top right of Home, mirroring NEXT** (`LastLiveTile`, same size/style;
+  rules `LastLiveCard` in LastLive.swift - plain, tested, for Android).
+  The app has **no game status** (no Final, no end time), so (user's
+  calls): **LIVE** = the game open in this phone's tracker
+  (`activeGameId`), started, with activity in the last 4h (live-room
+  lifetime); **LAST** = the most recent started game that isn't live;
+  else **No games yet** (opens the + card). Own games only (participants
+  include this uid; joined rooms aren't on it - Home has no score for
+  them). Tap = `launchGame` (as Scheduled's rows). A LIVE game isn't
+  also NEXT.
+- "Started" = real play on the saved scoreboard or a `startedAt` -
+  opening a game stamps `progressUpdatedAt` with no play, so that alone
+  doesn't count. Older games with pitches but an all-zero board don't
+  show as LAST (Home has no pitch counts).
+- **`Game.startedAt`** (optional, owner-only catch-all rule, no
+  migration): set once from `persistProgressSnapshotToOwnerGameAndLive`
+  when a save first carries real play (`shouldStampStart`). The timer is
+  `now - startedAt` in a 30s `TimelineView` (no reads/writes); no
+  start = no timer. Top/bottom isn't stored anywhere (feeds pass
+  `half: nil`), so it shows "Inn 4" only.
+- Loading: `AuthManager.loadGames` posts `gamesLoadChanged`
+  (loading/cached/confirmed/failed/reset - a notification because
+  AuthManager is in the Display target); `GamesLoadStatus` (created at
+  app launch) holds it. Never "No games yet" while loading; LIVE from a
+  cache-only or failed load is "LIVE?" / "offline", not confirmed.
+- UI tests: `-UITestLastLive` (yesterday's 7-2 win) and
+  `-UITestLastLiveOpen` (+ a LIVE game, Home's in-memory open id only).
+  Any `-UITest` launch clears a leaked "ui-..." open-game id
+  (PitchMarkApp.init) - a seed game opened by one test made the next see
+  "A Game Is Open".

@@ -1129,6 +1129,11 @@ final class TourneyStore: ObservableObject {
     @Published private(set) var teamGames: [TeamScheduledGame] = []
     private var teamGameListeners: [String: ListenerRegistration] = [:]
     private var teamGamesByTeam: [String: [TeamScheduledGame]] = [:]
+    /// Each team's practices and other events (2026-11-30), live from
+    /// `teams/{teamId}/events` (TeamEvent.swift).
+    @Published private(set) var teamEvents: [TeamEvent] = []
+    private var teamEventListeners: [String: ListenerRegistration] = [:]
+    private var teamEventsByTeam: [String: [TeamEvent]] = [:]
     /// The shared tourneys this user follows, live (2026-11-24): their
     /// games are listed in Home's Games like any other.
     @Published private(set) var followedTourneys: [Tourney] = []
@@ -1161,6 +1166,7 @@ final class TourneyStore: ObservableObject {
         listeners.forEach { $0.remove() }
         teamListeners.values.forEach { $0.remove() }
         teamGameListeners.values.forEach { $0.remove() }
+        teamEventListeners.values.forEach { $0.remove() }
         followedListeners.values.forEach { $0.remove() }
     }
 
@@ -1210,6 +1216,23 @@ final class TourneyStore: ObservableObject {
                         TeamScheduledGame(id: $0.documentID, firestoreData: $0.data())
                     }
                     self.publishTeamGames()
+                }
+            }
+        }
+        for (id, listener) in teamEventListeners where !wanted.contains(id) {
+            listener.remove()
+            teamEventListeners[id] = nil
+            teamEventsByTeam[id] = nil
+        }
+        for team in access where teamEventListeners[team.id] == nil {
+            teamEventListeners[team.id] = Self.teamEventsCollection(team.id).addSnapshotListener { [weak self] snapshot, error in
+                Task { @MainActor in
+                    guard let self else { return }
+                    if let error { return self.report("team events listener", error, "Couldn't load a team's practices.") }
+                    self.teamEventsByTeam[team.id] = (snapshot?.documents ?? []).compactMap {
+                        TeamEvent(id: $0.documentID, firestoreData: $0.data())
+                    }
+                    self.publishTeamEvents()
                 }
             }
         }
@@ -1332,6 +1355,45 @@ final class TourneyStore: ObservableObject {
 
     private static func teamCollection(_ teamId: String) -> CollectionReference {
         Firestore.firestore().collection("teams").document(teamId).collection("tourneys")
+    }
+
+    // MARK: Practices and events (2026-11-30)
+
+    private func publishTeamEvents() {
+        teamEvents = teamEventsByTeam.values.flatMap { $0 }.sorted { $0.start < $1.start }
+    }
+
+    private static func teamEventsCollection(_ teamId: String) -> CollectionReference {
+        Firestore.firestore().collection("teams").document(teamId).collection("events")
+    }
+
+    func events(teamId: String) -> [TeamEvent] {
+        teamEvents.filter { $0.teamId == teamId }
+    }
+
+    func saveTeamEvent(_ event: TeamEvent) {
+        var list = teamEventsByTeam[event.teamId] ?? []
+        if let i = list.firstIndex(where: { $0.id == event.id }) { list[i] = event } else { list.append(event) }
+        teamEventsByTeam[event.teamId] = list
+        publishTeamEvents()
+        guard !inMemory else { return }
+        var data = event.firestoreData
+        data["updatedAt"] = FieldValue.serverTimestamp()
+        Self.teamEventsCollection(event.teamId).document(event.id).setData(data) { [weak self] error in
+            guard let error else { return }
+            Task { @MainActor in self?.report("team event save", error, "Couldn't save the practice.") }
+        }
+    }
+
+    /// An event added by mistake; a called-off one is Canceled instead.
+    func deleteTeamEvent(_ event: TeamEvent) {
+        teamEventsByTeam[event.teamId]?.removeAll { $0.id == event.id }
+        publishTeamEvents()
+        guard !inMemory else { return }
+        Self.teamEventsCollection(event.teamId).document(event.id).delete { [weak self] error in
+            guard let error else { return }
+            Task { @MainActor in self?.report("team event delete", error, "Couldn't remove the practice.") }
+        }
     }
     var activeProspects: [TourneyProspect] { TourneyProspect.sortedForList(prospects.filter { !$0.isArchived }) }
     var archivedProspects: [TourneyProspect] { prospects.filter(\.isArchived) }

@@ -27,7 +27,7 @@ final class PracticeUITests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
         // Practice is one of + 's three choices now (2026-11-24).
-        let practice = app.segmentedControls["newGame.kindOfNew"].buttons["Practice"]
+        let practice = app.segmentedControls["newGame.kindOfNew"].buttons["Pitching"]
         XCTAssertTrue(practice.waitForExistence(timeout: 5))
         // + opened the Games section: count its games now.
         let gamesBefore = app.staticTexts.matching(NSPredicate(format: "label == 'Demo Game'")).count
@@ -106,9 +106,9 @@ final class PracticeUITests: XCTestCase {
         app.swipeDown(velocity: .fast)
 
         // Home lists it under Practice; no game was made. Home opens with
-        // its sections collapsed - open Games.
+        // its sections collapsed - open Scheduled (was Games).
         app.buttons["Home"].tap()
-        let games = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Games'")).firstMatch
+        let games = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Scheduled'")).firstMatch
         if games.waitForExistence(timeout: 5) { games.tap() }
         XCTAssertTrue(app.descendants(matching: .any)["home.practice.Demo Pitcher"].waitForExistence(timeout: 8),
                       "listed under Home's Practice")
@@ -129,7 +129,7 @@ final class PracticeUITests: XCTestCase {
         let add = app.buttons["home.games.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
-        app.segmentedControls["newGame.kindOfNew"].buttons["Practice"].tap()
+        app.segmentedControls["newGame.kindOfNew"].buttons["Pitching"].tap()
         app.buttons["newGame.practiceNext"].tap()
         let player = app.buttons["practice.player"]
         XCTAssertTrue(player.waitForExistence(timeout: 5))
@@ -166,7 +166,7 @@ final class PracticeUITests: XCTestCase {
 
         // Home: archive, show archived, restore, delete.
         app.buttons["Home"].tap()
-        let games = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Games'")).firstMatch
+        let games = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Scheduled'")).firstMatch
         if games.waitForExistence(timeout: 5) { games.tap() }
         let menu = app.buttons["home.practice.menu.Demo Pitcher"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 8))

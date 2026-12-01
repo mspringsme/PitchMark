@@ -40,6 +40,11 @@ struct HitterStatsView: View {
     /// Set when opened from inside a game: adds a This Game / All Games
     /// switch, starting on This Game.
     var focusGameId: String? = nil
+    /// The player sheet's photo circle (PlayerStatsHub), above the name.
+    var portrait: AnyView? = nil
+    /// False inside the player sheet: no "Player Stats" title or Done -
+    /// the sheet has its own Done above the actions (2026-11-30).
+    var showsTopBar: Bool = true
 
     @EnvironmentObject var authManager: AuthManager
     @Environment(\.dismiss) private var dismiss
@@ -113,6 +118,9 @@ struct HitterStatsView: View {
         NavigationView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if let portrait {
+                        portrait.padding(.horizontal)
+                    }
                     HStack {
                         Text(hitter.name)
                             .font(.title2.weight(.semibold))
@@ -174,13 +182,16 @@ struct HitterStatsView: View {
                 }
                 .padding(.vertical, 12)
             }
-            .navigationTitle("Player Stats")
+            .navigationTitle(showsTopBar ? "Player Stats" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                if showsTopBar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { dismiss() }
+                    }
                 }
             }
+            .toolbar(showsTopBar ? .visible : .hidden, for: .navigationBar)
             .onAppear {
                 loadEvents()
                 loadFieldingEvents()

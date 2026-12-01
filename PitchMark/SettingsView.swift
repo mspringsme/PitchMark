@@ -591,7 +591,6 @@ struct SettingsView: View {
     @State private var playerFilter = PlayerDirectoryFilter()
     @State private var rosterEntries: [PlayerRosterEntry] = []
     @State private var myHitters: [Hitter] = []
-    @State private var statsHitter: Hitter? = nil
     @State private var isRefreshingPlayers = false
     // Creating, archiving and deleting games all happen inline in Home's
     // Games section now. The old route was a separate GameSelectionSheet,
@@ -633,7 +632,12 @@ struct SettingsView: View {
     @State private var showJoinTeam = false
     @State private var teamPageTarget: TeamPageTarget? = nil
     @StateObject private var homeSchedule = TourneyStore()
+    /// A practice / event being added or edited from Home (TeamEvent.swift).
+    @State private var editingHomeEvent: TeamEvent? = nil
+    @State private var isNewHomeEvent = false
     @ObservedObject private var teamSides = TeamSidesStore.shared
+    /// Whether the games list has come in (Home's Last / Live tile).
+    @ObservedObject private var gamesLoad = GamesLoadStatus.shared
     // Scan Opponent Lineup (LineupScanHome.swift / LineupScanSheet.swift).
     @State private var lineupScan: LineupScanContext? = nil
     @State private var showLineupScan = false
@@ -699,13 +703,8 @@ struct SettingsView: View {
     @State private var templateActionTargetId: UUID? = nil
     @State private var pitcherActionTargetId: String? = nil
     @State private var showHiddenTemplates = false
-    @State private var statsPitcher: Pitcher? = nil
-    /// The row's full set of records - see `PlayerDirectoryRow.pitcherIds`.
-    @State private var statsPitcherIds: [String] = []
-    @State private var statsHitterIds: [String] = []
-    /// Only the teams this player is on - the stats sheets' Teams filter
-    /// row lists exactly these.
-    @State private var statsTeams: [Team] = []
+    /// The player whose stats + actions sheet is open (PlayerStatsHub).
+    @State private var playerHubTarget: PlayerHubTarget? = nil
 
     @State private var showInviteJoinSheet = false
     @State private var inviteJoinText: String = ""
@@ -763,25 +762,9 @@ struct SettingsView: View {
             .padding(.horizontal)
     }
 
-    @State private var copyPitcherTarget: Pitcher? = nil
-    @State private var showCopyPitcherConfirm = false
-
-    @State private var revokePitcherTarget: Pitcher? = nil
-    @State private var showRevokePitcherConfirm = false
-    @State private var isRevokingPitcherSharing = false
-
     @State private var encryptedSelectionByGameId: [String: Bool] = [:]
 
-    @State private var showPitcherShareSheet = false
-    @State private var showPitcherShareActivity = false
-    @State private var sharePitcherLink: String = ""
-    @State private var sharePitcherQR: UIImage? = nil
-    @State private var isGeneratingPitcherShare = false
-    @State private var pitcherShareError: String? = nil
-    @State private var showPitcherShareError = false
-    @State private var isCopyingPitcher = false
     @State private var ownedPitchersListener: ListenerRegistration? = nil
-    @State private var sharedPitchersListener: ListenerRegistration? = nil
     /// Each listener's latest snapshot, kept apart so a snapshot can
     /// *replace* its own source's pitchers. One shared upsert-only map never
     /// dropped a deleted Pitcher: Merge Duplicates' cleanup deletes the
@@ -1071,6 +1054,27 @@ struct SettingsView: View {
             ) {
                 upcomingItem = item
             }
+        case .event(let event):
+            let team = homeSchedule.teamName(event.teamId)
+            return gameRow(
+                opponent: [event.displayTitle, team].compactMap { $0 }.joined(separator: " · "),
+                dateText: Self.quickLaunchDateFormatter.string(from: event.start),
+                isLive: false,
+                detail: item.detail ?? event.kind.title,
+                canceled: item.canceled
+            ) {
+                upcomingItem = item
+            }
+        }
+    }
+
+    /// Home's + → Team Practice / Event: the editor, on a team this user
+    /// schedules for.
+    private func beginHomeEvent() {
+        closeInlineNewGame()
+        isNewHomeEvent = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            editingHomeEvent = TeamEvent(teamId: "", start: TeamPageView.nextHour())
         }
     }
 
@@ -1099,6 +1103,17 @@ struct SettingsView: View {
                     }
                 } : nil,
                 onOpenTourney: tourneyOpener(entry)
+            ))
+        case .event(let event):
+            return AnyView(TeamEventCard(
+                event: event,
+                teamName: homeSchedule.teamName(event.teamId),
+                onEdit: homeSchedule.canEditTeam(event.teamId) ? {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        isNewHomeEvent = false
+                        editingHomeEvent = event
+                    }
+                } : nil
             ))
         }
     }
@@ -1143,14 +1158,18 @@ struct SettingsView: View {
         if let teamId = game.teamId, !activeTeamEntries.contains(where: { $0.team.id == teamId }) {
             game.teamId = nil   // a team you only follow isn't yours to track as
         }
-        authManager.saveGame(game, onLocalWrite: { stamped in
-            if let i = self.games.firstIndex(where: { $0.id == stamped.id }) {
-                self.games[i] = stamped
-            } else {
-                self.games.append(stamped)
-            }
-            self.launchGame(stamped)
-        }) { _ in }
+        // Everyone on both rosters starts in the game (NewGameLineup).
+        authManager.fillNewGameLineup(game) { filled in
+            self.authManager.saveGame(filled, onLocalWrite: { stamped in
+                if let i = self.games.firstIndex(where: { $0.id == stamped.id }) {
+                    self.games[i] = stamped
+                } else {
+                    self.games.append(stamped)
+                }
+                NewGameLineup.markOpensLineup(gameId: stamped.id)
+                self.launchGame(stamped)
+            }) { _ in }
+        }
     }
 
     /// An upcoming game edited from its card: the game, and its team
@@ -1188,6 +1207,11 @@ struct SettingsView: View {
                                      schedulesForTeam: false).game
         scrim.id = "ui-scrim"
         games.append(scrim)
+        // The demo game is dated "now", so it would be the Next tile's game
+        // under way; put it in the past so the tile tests see the schedule.
+        for i in games.indices where games[i].id == PitchTrackerView.demoGameId {
+            games[i].date = Date().addingTimeInterval(-3 * 86_400)
+        }
         homeSchedule.startTeams([.init(id: "ui-reds", name: "Reds", canEdit: true)], listen: false)
         var slam = Tourney()
         slam.name = "Summer Slam"
@@ -1199,6 +1223,45 @@ struct SettingsView: View {
         classic.name = "Fall Classic"
         classic.games = [TourneyGame(time: tomorrow.addingTimeInterval(2 * 86_400), opponent: "Bears")]
         homeSchedule.seedFollowedForUITest([classic])
+        // Home's Last / Live tile (LastLive.swift): `-UITestLastLive` adds a
+        // game played yesterday (LAST); `-UITestLastLiveOpen` also opens a
+        // game in progress here (LIVE, started 65 minutes ago).
+        let args = ProcessInfo.processInfo.arguments
+        // An earlier build of this seed saved "ui-live" as the open game.
+        if UserDefaults.standard.string(forKey: PitchTrackerView.DefaultsKeys.activeGameId) == "ui-live" {
+            UserDefaults.standard.removeObject(forKey: PitchTrackerView.DefaultsKeys.activeGameId)
+            refreshActiveGameId()
+        }
+        if args.contains("-UITestLastLive") || args.contains("-UITestLastLiveOpen") {
+            var final = Game(id: "ui-final", opponent: "Comets", date: Date().addingTimeInterval(-86_400), jerseyNumbers: [])
+            final.us = 7
+            final.them = 2
+            final.inning = 7
+            final.progressUpdatedAt = Date().addingTimeInterval(-80_000)
+            games.append(final)
+        }
+        if args.contains("-UITestLastLiveOpen") {
+            var live = Game(id: "ui-live", opponent: "Blaze", date: Date().addingTimeInterval(-4_000), jerseyNumbers: [])
+            live.us = 3
+            live.them = 1
+            live.inning = 4
+            live.startedAt = Date().addingTimeInterval(-65 * 60)
+            live.progressUpdatedAt = Date().addingTimeInterval(-120)
+            games.append(live)
+            // Home's own copy only - never the saved "open game", which
+            // outlives the run and made later UI tests see a game open.
+            activeGameIdValue = "ui-live"
+        }
+        // A pitcher on the Reds, for the Players list's row tap
+        // (PlayerStatsHub, 2026-11-30).
+        let kenzie = Pitcher(id: "ui-kenzie", name: "Kenzie", templateId: nil, ownerUid: "",
+                             sharedWith: [], claimedByUid: nil, createdAt: Date())
+        if !pitchers.contains(where: { $0.id == kenzie.id }) { pitchers.append(kenzie) }
+        rosterEntries = [PlayerRosterEntry(
+            teamPlayer: TeamPlayer(id: "ui-tp-kenzie", name: "Kenzie", jerseyNumber: "8", pitcherId: "ui-kenzie",
+                                   playerId: nil, hitterId: nil, positions: [.pitcher], createdByUid: "",
+                                   createdAt: Date()),
+            team: reds)]
     }
 
     /// Every team this user is on - for the scheduled games and joined
@@ -1618,17 +1681,78 @@ struct SettingsView: View {
     /// sheet, so the sheet had nothing left to hold.
     static let logoImageName = "SoftballBaseballWtitle4"
 
-    private var homeHeaderRow: some View {
-        Image(Self.logoImageName)
-            .resizable()
-            .scaledToFit()
-            .frame(height: 120)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .accessibilityElement()
-            .accessibilityLabel("PitchMark")
-            .accessibilityAddTraits([.isHeader, .isImage])
-            .accessibilityIdentifier("home.logo")
-            .padding(.horizontal)
+    /// The Next tile (2026-11-30) at the top left, the logo, and the
+    /// Last / Live tile at the top right - the same size, so the logo
+    /// stays centred.
+    private var homeHeaderRow: AnyView {
+        // A game showing as LIVE on the right isn't also NEXT on the left.
+        let liveId: String? = { if case .live(let live) = lastLiveState { return live.gameId }; return nil }()
+        let next = NextUp.pick(HomeGameList.items(tracked: activeGames, scheduled: homeSchedule.allScheduled,
+                                                  events: homeSchedule.teamEvents, now: Date()).upcoming
+                                   .filter { item in
+                                       if case .tracked(let game, _) = item { return game.id == nil || game.id != liveId }
+                                       return true
+                                   },
+                               now: Date())
+        return AnyView(HStack(spacing: 8) {
+            NextUpTile(item: next, title: next.map(nextUpTitle) ?? "") {
+                if let next {
+                    if case .tracked(let game, _) = next, !HomeGameList.opensCard(next, now: Date()) {
+                        launchGame(game)
+                    } else {
+                        upcomingItem = next
+                    }
+                } else {
+                    openInlineNewGame()
+                }
+            }
+            Image(Self.logoImageName)
+                .resizable()
+                .scaledToFit()
+                .frame(height: 120)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .accessibilityElement()
+                .accessibilityLabel("PitchMark")
+                .accessibilityAddTraits([.isHeader, .isImage])
+                .accessibilityIdentifier("home.logo")
+            LastLiveTile(state: lastLiveState) { openLastLive() }
+        }
+        .padding(.horizontal))
+    }
+
+    /// LIVE / LAST / No games yet (LastLive.swift). Signed out (demo, UI
+    /// tests) there's no load to wait for.
+    private var lastLiveState: LastLiveCard.State {
+        let uid = authManager.user?.uid
+        return LastLiveCard.state(games: games, openGameId: activeGameId, uid: uid,
+                                  load: uid == nil ? .confirmed : gamesLoad.load, now: Date())
+    }
+
+    /// LIVE resumes the open game and LAST opens its game - both the same
+    /// flow as tapping it in Scheduled (own games only, so owner controls);
+    /// "No games yet" opens the new-game card.
+    private func openLastLive() {
+        switch lastLiveState {
+        case .live(let live):
+            if let game = games.first(where: { $0.id == live.gameId }) { launchGame(game) }
+        case .last(let last):
+            if let game = games.first(where: { $0.id == last.gameId }) { launchGame(game) }
+        case .empty:
+            openInlineNewGame()
+        case .loading:
+            break
+        }
+    }
+
+    private func nextUpTitle(_ item: HomeGameList.Item) -> String {
+        switch item {
+        case .tracked(let game, _):
+            return matchupTitle(for: game)
+        case .scheduled(let entry):
+            return entry.title
+        case .event(let event):
+            return [event.displayTitle, homeSchedule.teamName(event.teamId)].compactMap { $0 }.joined(separator: " · ")
+        }
     }
 
     private enum HomeOverviewSection {
@@ -1643,6 +1767,12 @@ struct SettingsView: View {
     /// the title+chevron toggles expand/collapse (and auto-closes the other
     /// section); the trailing icon button is a separate tap target for
     /// whatever action that section already had (refresh, go to chooser).
+    /// Test ids stay on the section, not its title: Games shows as
+    /// "Scheduled" since 2026-11-30 and its + is still `home.games.add`.
+    private func sectionIdKey(_ section: HomeOverviewSection, title: String) -> String {
+        section == .games ? "games" : title.lowercased()
+    }
+
     private func collapsibleSectionHeader(
         title: String,
         section: HomeOverviewSection,
@@ -1686,7 +1816,7 @@ struct SettingsView: View {
                         .font(trailingFont)
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("home.\(title.lowercased()).add")
+                .accessibilityIdentifier("home.\(sectionIdKey(section, title: title)).add")
                 .padding(.trailing, 10)
             }
 
@@ -1710,7 +1840,7 @@ struct SettingsView: View {
                         .font(trailingFont)
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("home.\(title.lowercased()).add")
+                .accessibilityIdentifier("home.\(sectionIdKey(section, title: title)).add")
             }
         }
         .padding(.horizontal)
@@ -2148,6 +2278,7 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .layoutPriority(1)
+            .accessibilityIdentifier("home.players.header")
 
             // Sits right against the title (no spacer between them); the
             // spacer goes after it, pushing filter and + to the trailing edge.
@@ -2270,64 +2401,66 @@ struct SettingsView: View {
         }
     }
 
-    /// The row itself is `PlayerDirectoryRowView` (PlayerDirectory.swift);
-    /// Home's contribution is the trailing Stats button + gear menu.
+    /// The row itself is `PlayerDirectoryRowView` (PlayerDirectory.swift),
+    /// larger, with no buttons (2026-11-30, user's call): a tap opens the
+    /// player's stats with the old gear menu along its top (PlayerStatsHub).
     private func playerListRowView(_ row: PlayerDirectoryRow) -> some View {
         let isArchived = row.isArchived(in: hiddenPitcherIds)
-        return PlayerDirectoryRowView(
-            row: row,
-            isArchived: isArchived,
-            isOtherCoachesPlayer: row.isOnlyOnOtherCoachesTeams(uid: authManager.user?.uid)
-        ) {
-            PlayerMomentsButton(
-                name: row.name,
-                hitterIds: row.hitterIds + [row.hitterId].compactMap { $0 },
-                pitcherIds: row.pitcherIds + [row.pitcherId].compactMap { $0 }
-            )
-            statsControl(for: row)
-
-            Menu {
-                playerRowMenu(row)
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 6)
-                    .padding(.horizontal, 2)
-                    .contentShape(Rectangle())
+        return Button {
+            playerHubTarget = PlayerHubTarget(row: row)
+        } label: {
+            PlayerDirectoryRowView(
+                row: row,
+                isArchived: isArchived,
+                isOtherCoachesPlayer: row.isOnlyOnOtherCoachesTeams(uid: authManager.user?.uid),
+                largeText: true
+            ) {
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.tertiary)
             }
-            .buttonStyle(.plain)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("home.player.\(row.name)")
     }
 
-    /// A two-way player gets a Stats menu (Pitching / Hitting & Fielding); anyone else
-    /// keeps the single button straight into the one sheet that applies.
-    @ViewBuilder
-    private func statsControl(for row: PlayerDirectoryRow) -> some View {
+    /// A player row's sheet: stats, with the gear menu's actions on top.
+    /// Each action closes the sheet first - they open their own sheets and
+    /// dialogs from Home's root, which can't present over this one.
+    private func playerHub(for row: PlayerDirectoryRow) -> some View {
         let canPitch = canOpenPitchingStats(for: row)
-        let canHit = canOpenHittingStats(for: row)
-        if canPitch && canHit {
-            Menu {
-                Button("Pitching Stats") { openPitchingStats(for: row) }
-                Button("Hitting & Fielding Stats") { openHittingStats(for: row) }
-            } label: {
-                Text("Stats")
-            }
-            .menuStyle(.button)
-            .buttonStyle(.bordered)
-            .font(.caption.weight(.semibold))
-        } else {
-            Button("Stats") {
-                if canPitch {
-                    openPitchingStats(for: row)
-                } else {
-                    openHittingStats(for: row)
-                }
-            }
-            .buttonStyle(.bordered)
-            .font(.caption.weight(.semibold))
-            .disabled(!canPitch && !canHit)
-        }
+        let hitter = row.hitterId.flatMap { id in myHitters.first(where: { $0.id == id }) }
+        return PlayerStatsHub(
+            name: row.name,
+            pitcher: canPitch ? row.pitcher : nil,
+            hitter: hitter,
+            pitcherIds: row.pitcherIds,
+            hitterIds: row.hitterIds,
+            games: games,
+            teams: row.teams.sorted(by: Team.listOrder),
+            actions: AnyView(playerRowMenu(row, includesRoster: false, run: { action in
+                playerHubTarget = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }
+            })),
+            roster: AnyView(playerRosterButton(row, run: { action in
+                playerHubTarget = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }
+            })),
+            portraitPitcher: row.pitcher,
+            onSavePortrait: { image, pitcher in
+                pitcherPortraitTarget = pitcher
+                savePitcherPortrait(image)
+            },
+            moments: AnyView(PlayerMomentsButton(
+                name: row.name,
+                hitterIds: row.hitterIds + [row.hitterId].compactMap { $0 },
+                pitcherIds: row.pitcherIds + [row.pitcherId].compactMap { $0 },
+                hubStyle: true
+            ))
+        )
+        .environmentObject(authManager)
+        .fixedAppDynamicType()
     }
 
     /// Keys off `isPitcher`, not `pitcher != nil` - every player has a
@@ -2342,36 +2475,20 @@ struct SettingsView: View {
         return myHitters.contains { $0.id == hitterId }
     }
 
-    private func openPitchingStats(for row: PlayerDirectoryRow) {
-        guard let pitcher = row.pitcher else { return }
-        statsPitcherIds = row.pitcherIds
-        statsTeams = row.teams.sorted(by: Team.listOrder)
-        statsPitcher = pitcher
-    }
-
-    private func openHittingStats(for row: PlayerDirectoryRow) {
-        guard let hitterId = row.hitterId else { return }
-        statsHitterIds = row.hitterIds
-        statsTeams = row.teams.sorted(by: Team.listOrder)
-        statsHitter = myHitters.first(where: { $0.id == hitterId })
-    }
-
     /// The gear menu - the same Image / Edit / Owned / Archive / Copy
     /// actions the old horizontal pitcher strip in Settings exposed, now
     /// per-row. A non-pitching player has none of those (they're Pitcher-doc
     /// operations), so its menu opens the roster screen that does own it.
     /// Owned/Reclaim+Copy split on active ownership; see the note on Copy.
     @ViewBuilder
-    private func playerRowMenu(_ row: PlayerDirectoryRow) -> some View {
+    private func playerRowMenu(_ row: PlayerDirectoryRow, includesRoster: Bool = true,
+                               run: @escaping (@escaping () -> Void) -> Void = { $0() }) -> some View {
         if let pitcher = row.pitcher {
             let isArchived = row.isArchived(in: hiddenPitcherIds)
                 || (pitcher.id.map { hiddenPitcherIds.contains($0) } ?? false)
 
-            Button {
-                beginPitcherPortraitSelection(for: pitcher)
-            } label: {
-                Label("Image", systemImage: "photo")
-            }
+            // The photo is edited by tapping its circle in the player
+            // sheet (PlayerPortraitButton), not from here (2026-11-30).
 
             let editRoute = HomePlayerEditRoute.route(for: row, entries: rosterEntries, uid: authManager.user?.uid)
             if editRoute == .locked {
@@ -2389,7 +2506,7 @@ struct SettingsView: View {
                 }
                 .disabled(true)
             } else {
-            Button {
+            Button { run {
                 switch editRoute {
                 case .addToTeam:
                     // On no team at all: name, plus a team to add them to.
@@ -2409,60 +2526,12 @@ struct SettingsView: View {
                         allTeams: row.teams
                     )
                 }
-            } label: {
+            } } label: {
                 Label("Edit", systemImage: "pencil")
             }
             }
 
-            if pitcher.isActiveOwner(currentUid: authManager.user?.uid) {
-                // Was labelled "Owned", which read as a status badge rather
-                // than the action it is - this mints an invite link.
-                Button {
-                    beginPitcherShare(pitcher)
-                } label: {
-                    Label(isGeneratingPitcherShare ? "Sharing…" : "Share Pitcher", systemImage: "person.crop.circle.badge.plus")
-                }
-                .disabled(isGeneratingPitcherShare)
-            } else {
-                Button {
-                    reclaimPitcher(pitcher)
-                } label: {
-                    Label("Reclaim", systemImage: "arrow.uturn.backward.circle")
-                }
-
-                // Copy belongs to this branch only. Reclaim is zero-sum -
-                // `claimedByUid` is a single field, so taking active ownership
-                // takes the pitcher away from the coach who shared it, and
-                // without active ownership you can't select them in a game at
-                // all (applySelectedPitcher / pitcherPickerButton / "Owner
-                // only"). Copy is the non-destructive way out of that: both
-                // coaches keep a usable pitcher. On a pitcher you already own
-                // it has no such job and only mints a duplicate "X (Copy)"
-                // career record for the same kid.
-                Button {
-                    copyPitcherTarget = pitcher
-                    showCopyPitcherConfirm = true
-                } label: {
-                    Label(isCopyingPitcher ? "Copying…" : "Copy", systemImage: "doc.on.doc")
-                }
-                .disabled(isCopyingPitcher)
-            }
-
-            // Outside the active-ownership branch on purpose: if a recipient
-            // hit Reclaim, the true owner is no longer the *active* owner, but
-            // they are still the only account the rules let revoke - and that
-            // is precisely the case where they most need to.
-            if isTrueOwner(of: pitcher), hasOtherParticipants(pitcher) {
-                Button(role: .destructive) {
-                    revokePitcherTarget = pitcher
-                    showRevokePitcherConfirm = true
-                } label: {
-                    Label(isRevokingPitcherSharing ? "Stopping…" : "Stop Sharing", systemImage: "person.crop.circle.badge.xmark")
-                }
-                .disabled(isRevokingPitcherSharing)
-            }
-
-            Button {
+            Button { run {
                 guard let id = pitcher.id else { return }
                 if !isArchived, !openGameTeamIds.isDisjoint(with: row.teams.compactMap(\.id)) {
                     openGameLockMessage = OpenGameLock.message(for: row.name)
@@ -2481,18 +2550,29 @@ struct SettingsView: View {
                     )
                 }
                 if pitcherActionTargetId == id { pitcherActionTargetId = nil }
-            } label: {
+            } } label: {
                 Label(isArchived ? "Unarchive" : "Archive", systemImage: "archivebox")
             }
         }
 
+        if includesRoster {
+            playerRosterButton(row, run: run)
+        }
+    }
+
+    /// "Open Reds Roster" - in the gear menu's place in the player sheet
+    /// it sits beside the photo circle instead (2026-11-30, user's call).
+    @ViewBuilder
+    private func playerRosterButton(_ row: PlayerDirectoryRow,
+                                    run: @escaping (@escaping () -> Void) -> Void = { $0() }) -> some View {
         if let team = row.teams.first,
            let entry = myTeams.first(where: { $0.team.id == team.id }) {
-            Button {
+            Button { run {
                 selectedTeamEntry = TeamEntrySelection(team: entry.team, membership: entry.membership)
-            } label: {
+            } } label: {
                 Label("Open \(team.name) Roster", systemImage: "list.bullet.rectangle")
             }
+            .accessibilityIdentifier("playerHub.roster")
         }
     }
 
@@ -2598,7 +2678,7 @@ struct SettingsView: View {
     private var gamesOverviewSection: AnyView {
         AnyView(VStack(alignment: .leading, spacing: 10) {
             collapsibleSectionHeader(
-                title: "Games",
+                title: "Scheduled",
                 section: .games,
                 trailingSystemImage: showInlineNewGame ? "xmark.circle.fill" : "plus.circle.fill",
                 trailingFont: .title2,
@@ -2621,7 +2701,8 @@ struct SettingsView: View {
                         showTourneys = false
                     }, teamContext: TourneyTeamContext(
                         teams: activeTeamEntries.map { $0.team },
-                        createTeam: createTeamFromNewGame
+                        createTeam: createTeamFromNewGame,
+                        mineTeamIds: teamSides.mineTeamIds(activeTeamEntries.map { $0.team }, games: games)
                     ), startNewForTeam: tourneysStartNewForTeam)
                     .environmentObject(authManager)
                     .fixedAppDynamicType()
@@ -2637,6 +2718,9 @@ struct SettingsView: View {
                 teamPageTarget: $teamPageTarget,
                 showJoinTeam: $showJoinTeam,
                 showStartStatsQuestion: $showStartStatsQuestion,
+                editingEvent: $editingHomeEvent,
+                isNewEvent: isNewHomeEvent,
+                eventMineTeamIds: teamSides.mineTeamIds(activeTeamEntries.map { $0.team }, games: games),
                 startingKind: startingEntry?.game.kind ?? .game,
                 store: homeSchedule,
                 card: { upcomingCard(for: $0) },
@@ -2707,6 +2791,7 @@ struct SettingsView: View {
                             gameDate: $inlineNewGameDate,
                             trackingMode: $inlineNewGameTrackingMode,
                             myTeams: activeTeamEntries.map { $0.team },
+                            mineTeamIds: teamSides.mineTeamIds(activeTeamEntries.map { $0.team }, games: games),
                             ourTeamId: $inlineNewGameTeamId,
                             opponentTeamId: $inlineNewGameOpponentTeamId,
                             onCreateTeam: createTeamFromNewGame,
@@ -2732,7 +2817,8 @@ struct SettingsView: View {
                                 closeInlineNewGame()
                                 tourneysStartNewForTeam = .some(teamId)
                                 showTourneys = true
-                            }
+                            },
+                            onStartEvent: homeSchedule.editableTeams.isEmpty ? nil : { beginHomeEvent() }
                         )
                     }
 
@@ -2752,7 +2838,8 @@ struct SettingsView: View {
 
                     // Tracked and scheduled games together - upcoming first,
                     // then past (HomeGameList, 2026-11-24).
-                    let listed = HomeGameList.items(tracked: activeGames, scheduled: homeSchedule.allScheduled, now: Date())
+                    let listed = HomeGameList.items(tracked: activeGames, scheduled: homeSchedule.allScheduled,
+                                                    events: homeSchedule.teamEvents, now: Date())
                     ForEach(listed.upcoming + listed.past) { item in
                         homeGameRow(item)
                     }
@@ -3006,12 +3093,21 @@ struct SettingsView: View {
         }
     }
 
+    /// Everyone on both rosters starts in the game (NewGameLineup), and the
+    /// first open goes to the lineup sheet.
     private func saveInlineGame(_ newGame: Game, name: String) {
+        authManager.fillNewGameLineup(newGame) { filled in
+            self.saveFilledInlineGame(filled, name: name)
+        }
+    }
+
+    private func saveFilledInlineGame(_ newGame: Game, name: String) {
         var stampedId: String? = nil
         authManager.saveGame(
             newGame,
             onLocalWrite: { stamped in
                 stampedId = stamped.id
+                NewGameLineup.markOpensLineup(gameId: stamped.id)
                 if let idx = self.games.firstIndex(where: { $0.id == stamped.id }) {
                     self.games[idx] = stamped
                 } else {
@@ -3136,53 +3232,6 @@ struct SettingsView: View {
         }
     }
 
-    private var pitcherShareSheetItems: [Any] {
-        if let qr = sharePitcherQR {
-            return [sharePitcherLink, qr]
-        }
-        return [sharePitcherLink]
-    }
-
-    private var pitcherShareSheetView: some View {
-        VStack(spacing: 16) {
-            Text("Share Pitcher")
-                .font(.headline)
-
-            if !sharePitcherLink.isEmpty {
-                Text(sharePitcherLink)
-                    .font(.caption)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .padding(.horizontal)
-            }
-
-            if let qr = sharePitcherQR {
-                Image(uiImage: qr)
-                    .interpolation(.none)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 200, height: 200)
-                    .background(Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-
-            HStack {
-                Button("Close") {
-                    showPitcherShareSheet = false
-                }
-                Spacer()
-                Button("Share") {
-                    showPitcherShareActivity = true
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(sharePitcherLink.isEmpty)
-            }
-        }
-        .padding()
-        .presentationDetents([.medium])
-    }
-
     private var addPitcherSheetTitle: String {
         editingPitcher == nil ? "New Player" : "Edit Player"
     }
@@ -3295,128 +3344,14 @@ struct SettingsView: View {
         .presentationDragIndicator(.visible)
     }
 
-    private func qrImage(for text: String) -> UIImage? {
-        let data = Data(text.utf8)
-        guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
-        filter.setValue(data, forKey: "inputMessage")
-        filter.setValue("M", forKey: "inputCorrectionLevel")
-        guard let output = filter.outputImage else { return nil }
-        let transformed = output.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
-        let context = CIContext()
-        guard let cgImage = context.createCGImage(transformed, from: transformed.extent) else { return nil }
-        return UIImage(cgImage: cgImage)
-    }
-
-    private func beginPitcherShare(_ pitcher: Pitcher) {
-        guard let pitcherId = pitcher.id else { return }
-        isGeneratingPitcherShare = true
-        authManager.createPitcherInviteToken(pitcherId: pitcherId) { result in
-            DispatchQueue.main.async {
-                self.isGeneratingPitcherShare = false
-                switch result {
-                case .success(let token):
-                    let link = "pitchmark://pitcher?token=\(token)"
-                    self.sharePitcherLink = link
-                    self.sharePitcherQR = self.qrImage(for: link)
-                    self.showPitcherShareSheet = true
-                case .failure(let error):
-                    self.pitcherShareError = error.localizedDescription
-                    self.showPitcherShareError = true
-                }
-            }
-        }
-    }
-
-    /// True owner, i.e. `ownerUid` - distinct from `isActiveOwner`, which a
-    /// recipient takes over by hitting Reclaim.
-    private func isTrueOwner(of pitcher: Pitcher) -> Bool {
-        guard let uid = authManager.user?.uid else { return false }
-        return pitcher.ownerUid == uid
-    }
-
-    /// Is anyone other than the owner currently holding access? Covers both
-    /// routes in: `sharedWith` (invite redeemed) and `claimedByUid` (Reclaim).
-    private func hasOtherParticipants(_ pitcher: Pitcher) -> Bool {
-        if pitcher.sharedWith.contains(where: { $0 != pitcher.ownerUid }) { return true }
-        if let claimed = pitcher.claimedByUid, claimed != pitcher.ownerUid { return true }
-        return false
-    }
-
-    private func revokePitcherSharing(_ pitcher: Pitcher) {
-        guard let pitcherId = pitcher.id else { return }
-        guard !isRevokingPitcherSharing else { return }
-        isRevokingPitcherSharing = true
-        authManager.revokePitcherSharing(pitcherId: pitcherId) { result in
-            DispatchQueue.main.async {
-                self.isRevokingPitcherSharing = false
-                switch result {
-                case .success(let updated):
-                    if let id = updated.id, let idx = pitchers.firstIndex(where: { $0.id == id }) {
-                        pitchers[idx] = updated
-                    } else {
-                        authManager.loadPitchers { loaded in
-                            pitchers = loaded
-                        }
-                    }
-                    NotificationCenter.default.post(name: .pitcherSharedUpdated, object: nil)
-                case .failure(let error):
-                    self.pitcherShareError = error.localizedDescription
-                    self.showPitcherShareError = true
-                }
-            }
-        }
-    }
-
-    private func reclaimPitcher(_ pitcher: Pitcher) {
-        guard let pitcherId = pitcher.id else { return }
-        authManager.reclaimPitcher(pitcherId: pitcherId) { result in
-            DispatchQueue.main.async {
-                switch result {
-                case .success(let updated):
-                    if let id = updated.id, let idx = pitchers.firstIndex(where: { $0.id == id }) {
-                        pitchers[idx] = updated
-                    } else {
-                        authManager.loadPitchers { loaded in
-                            pitchers = loaded
-                        }
-                    }
-                    NotificationCenter.default.post(name: .pitcherSharedUpdated, object: nil)
-                case .failure(let error):
-                    self.pitcherShareError = error.localizedDescription
-                    self.showPitcherShareError = true
-                }
-            }
-        }
-    }
-
-    private func copyPitcher(_ pitcher: Pitcher) {
-        guard !isCopyingPitcher else { return }
-        isCopyingPitcher = true
-        authManager.copyPitcherWithEvents(sourcePitcher: pitcher) { result in
-            DispatchQueue.main.async {
-                self.isCopyingPitcher = false
-                switch result {
-                case .success(let newPitcher):
-                    pitchers.append(newPitcher)
-                    if let sourceId = pitcher.id, let newId = newPitcher.id {
-                        copyLocalPitcherPortrait(from: sourceId, to: newId)
-                    }
-                    NotificationCenter.default.post(name: .pitcherSharedUpdated, object: nil)
-                case .failure(let error):
-                    self.pitcherShareError = error.localizedDescription
-                    self.showPitcherShareError = true
-                }
-            }
-        }
-    }
-
     private func startPitchersListenerIfNeeded() {
-        guard ownedPitchersListener == nil && sharedPitchersListener == nil else { return }
+        // Only this coach's own pitchers: pitcher sharing was removed
+        // (2026-11-30) and the rules no longer let anyone else read one.
+        guard ownedPitchersListener == nil else { return }
         guard let uid = authManager.user?.uid else { return }
 
         let db = Firestore.firestore()
         let ownedRef = db.collection("pitchers").whereField("ownerUid", isEqualTo: uid)
-        let sharedRef = db.collection("pitchers").whereField("sharedWith", arrayContains: uid)
 
         func apply(_ docs: [QueryDocumentSnapshot], from source: LivePitcherSources.Source) {
             Task { @MainActor in
@@ -3441,13 +3376,6 @@ struct SettingsView: View {
             apply(snapshot?.documents ?? [], from: .owned)
         }
 
-        sharedPitchersListener = sharedRef.addSnapshotListener { snapshot, error in
-            if let error {
-                debugLog("❌ shared pitchers listener error:", error.localizedDescription)
-                return
-            }
-            apply(snapshot?.documents ?? [], from: .shared)
-        }
     }
 
     @ViewBuilder
@@ -4417,21 +4345,11 @@ struct SettingsView: View {
             .onDisappear {
                 ownedPitchersListener?.remove()
                 ownedPitchersListener = nil
-                sharedPitchersListener?.remove()
-                sharedPitchersListener = nil
             }
             .onReceive(NotificationCenter.default.publisher(for: .pitcherSharedUpdated)) { _ in
                 authManager.loadPitchers { loaded in
                     pitchers = loaded
                 }
-            }
-            .appSheet(isPresented: $showPitcherShareSheet) {
-                pitcherShareSheetView
-                    .fixedAppDynamicType()
-            }
-            .appSheet(isPresented: $showPitcherShareActivity, chrome: .none) {
-                ShareSheet(items: pitcherShareSheetItems)
-                    .fixedAppDynamicType()
             }
             .appConfirmationDialog(
                 isPresented: $showDeleteAlert,
@@ -4443,44 +4361,6 @@ struct SettingsView: View {
                     deletePendingTemplate()
                 },
                 secondaryTitle: "Cancel"
-            )
-            .alert("Pitcher Share", isPresented: $showPitcherShareError) {
-                Button("OK", role: .cancel) { }
-            } message: {
-                Text(pitcherShareError ?? "Something went wrong.")
-            }
-            .appConfirmationDialog(
-                isPresented: $showCopyPitcherConfirm,
-                title: "Copy pitcher?",
-                message: "This creates a new pitcher profile you own, with the same stats. It won’t affect the shared pitcher.",
-                primaryTitle: "Copy",
-                primaryAction: {
-                    if let pitcher = copyPitcherTarget {
-                        copyPitcher(pitcher)
-                    }
-                    copyPitcherTarget = nil
-                },
-                secondaryTitle: "Cancel",
-                secondaryAction: {
-                    copyPitcherTarget = nil
-                }
-            )
-            .appConfirmationDialog(
-                isPresented: $showRevokePitcherConfirm,
-                title: "Stop sharing?",
-                message: "Anyone you shared this pitcher with loses access, and any invite links you sent stop working. Pitches they already recorded stay on the record.",
-                primaryTitle: "Stop Sharing",
-                primaryRole: .destructive,
-                primaryAction: {
-                    if let pitcher = revokePitcherTarget {
-                        revokePitcherSharing(pitcher)
-                    }
-                    revokePitcherTarget = nil
-                },
-                secondaryTitle: "Cancel",
-                secondaryAction: {
-                    revokePitcherTarget = nil
-                }
             )
             // No toolbar: Join a Game moved into Home's row of three
             // (2026-11-10). The X that used to sit there (go to the Game
@@ -4541,25 +4421,8 @@ struct SettingsView: View {
             } message: {
                 Text(pitcherImageErrorMessage)
             }
-            .appSheet(item: $statsPitcher, chrome: .handle) { pitcher in
-                PitcherStatsSheetView(
-                    pitcher: pitcher,
-                    combinedPitcherIds: statsPitcherIds,
-                    games: games,
-                    teams: statsTeams
-                )
-                .environmentObject(authManager)
-                .fixedAppDynamicType()
-            }
-            .appSheet(item: $statsHitter, chrome: .handle) { hitter in
-                HitterStatsView(
-                    hitter: hitter,
-                    combinedHitterIds: statsHitterIds,
-                    games: games,
-                    teams: statsTeams
-                )
-                .environmentObject(authManager)
-                .fixedAppDynamicType()
+            .appSheet(item: $playerHubTarget, chrome: .handle) { target in
+                playerHub(for: target.row)
             }
             .appSheet(isPresented: $showLinkProfiles, chrome: .handle) {
                 LinkProfilesView(
@@ -4582,7 +4445,7 @@ struct SettingsView: View {
     }
 }
 
-private struct PitcherImagePicker: UIViewControllerRepresentable {
+struct PitcherImagePicker: UIViewControllerRepresentable {
     let onComplete: (UIImage?) -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
@@ -4618,7 +4481,7 @@ private struct PitcherImagePicker: UIViewControllerRepresentable {
     }
 }
 
-private struct PitcherPortraitCropEditor: View {
+struct PitcherPortraitCropEditor: View {
     let sourceImage: UIImage
     let pitcherName: String
     let onCancel: () -> Void
@@ -4795,6 +4658,11 @@ struct PitcherStatsSheetView: View {
     /// combined, or none selected = every team/career-wide, the existing
     /// default). Empty by default so existing call sites are unaffected.
     let teams: [Team]
+    /// The player sheet's photo circle (PlayerStatsHub), above the name.
+    var portrait: AnyView? = nil
+    /// False inside the player sheet: no "Pitcher Stats" title or Close -
+    /// the sheet has its own Done above the actions (2026-11-30).
+    var showsTopBar: Bool = true
 
     @EnvironmentObject var authManager: AuthManager
     @Environment(\.dismiss) private var dismiss
@@ -4807,8 +4675,12 @@ struct PitcherStatsSheetView: View {
         lockToGameId: String? = nil,
         liveId: String? = nil,
         ownerUserId: String? = nil,
-        teams: [Team] = []
+        teams: [Team] = [],
+        portrait: AnyView? = nil,
+        showsTopBar: Bool = true
     ) {
+        self.portrait = portrait
+        self.showsTopBar = showsTopBar
         self.pitcher = pitcher
         self.availablePitchers = availablePitchers ?? [pitcher]
         self.combinedPitcherIds = combinedPitcherIds
@@ -5581,6 +5453,9 @@ struct PitcherStatsSheetView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if lockToGameId == nil {
+                        if let portrait {
+                            portrait.padding(.horizontal)
+                        }
                         HStack(alignment: .center, spacing: 12) {
                             Text(activePitcher.name)
                                 .font(.title2.weight(.semibold))
@@ -5694,13 +5569,16 @@ struct PitcherStatsSheetView: View {
                 }
                 .padding(.vertical, 8)
             }
-            .navigationTitle("Pitcher Stats")
+            .navigationTitle(showsTopBar ? "Pitcher Stats" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+                if showsTopBar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { dismiss() }
+                    }
                 }
             }
+            .toolbar(showsTopBar ? .visible : .hidden, for: .navigationBar)
             .appSheet(item: $summaryDetail) { _ in
                 summaryDetailContent
                     .fixedAppDynamicType()

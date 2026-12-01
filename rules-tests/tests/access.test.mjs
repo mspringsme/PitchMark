@@ -2,7 +2,8 @@
 // runnerEvents.test.mjs / eventCopies.test.mjs, plus the four fixes the
 // user asked for ("fix all"):
 //   G1 joining a live room takes a join code / invite for that room
-//   G2 adding yourself to a pitcher's sharedWith takes a redeemed invite
+//   G2 (retired 2026-11-30 with pitcher sharing: pitchers are owner-only,
+//      pitcher invites are closed - see "pitchers (rules 6-10)" below)
 //   G3 joining a team takes the creator or a redeemed team invite
 //   G4 team invites expire and are single-use
 //
@@ -151,6 +152,15 @@ describe("accounts (rules 1-3)", () => {
     await assertFails(getDoc(doc(db("gone"), "accountDeletionTombstones/gone")));
     await assertFails(deleteDoc(doc(db("gone"), "accountDeletionTombstones/gone")));
     await assertFails(setDoc(doc(db("owner"), "accountDeletionTombstones/owner"), { at: Timestamp.now() }));
+    // Added 2026-11-30: reading as the deleted user is refused by
+    // signedIn() before this rule is reached, so also read as live
+    // accounts - otherwise an open read here would go unnoticed.
+    for (const uid of ["owner", "stranger"]) {
+      await assertFails(getDoc(doc(db(uid), "accountDeletionTombstones/gone")), `${uid} reads a marker`);
+      await assertFails(getDocs(collection(db(uid), "accountDeletionTombstones")), `${uid} lists the markers`);
+      await assertFails(updateDoc(doc(db(uid), "accountDeletionTombstones/gone"), { at: Timestamp.now() }));
+      await assertFails(deleteDoc(doc(db(uid), "accountDeletionTombstones/gone")));
+    }
   });
 
   it("3 a user's own area is theirs alone", async () => {
@@ -191,15 +201,23 @@ describe("templates (rule 5)", () => {
   });
 });
 
+// Approved 2026-11-30 (pitcher sharing removed): a pitcher, its pitch
+// history and its stats are the owner's alone. A coach still listed in an
+// old sharedWith, or an old claimedByUid, gets nothing; pitcher invites
+// are closed to everyone.
 describe("pitchers (rules 6-10)", () => {
   const P = `pitchers/${PITCHER}`;
   const C = `pitchers/${CLAIMED}`;
 
-  it("6 owner, shared coach and claimer read; stranger doesn't", async () => {
+  it("6 only the owner reads - an old sharedWith or claimedByUid grants nothing", async () => {
     await assertSucceeds(getDoc(doc(db("owner"), P)));
-    await assertSucceeds(getDoc(doc(db("coach"), P)));
-    await assertSucceeds(getDoc(doc(db("claimer"), C)));
+    await assertSucceeds(getDoc(doc(db("owner"), C)));
+    await assertFails(getDoc(doc(db("coach"), P)), "listed in an old sharedWith");
+    await assertFails(getDoc(doc(db("claimer"), C)), "an old claimedByUid");
     await assertFails(getDoc(doc(db("stranger"), P)));
+    await assertSucceeds(getDocs(query(collection(db("owner"), "pitchers"), where("ownerUid", "==", "owner"))));
+    await assertFails(getDocs(query(collection(db("coach"), "pitchers"), where("sharedWith", "array-contains", "coach"))),
+      "the old 'shared with me' query is refused");
   });
 
   it("7 a pitcher can be created only as yourself", async () => {
@@ -207,35 +225,15 @@ describe("pitchers (rules 6-10)", () => {
     await assertFails(setDoc(doc(db("coach"), "pitchers/new2"), { ownerUid: "owner" }));
   });
 
-  it("8 owner and active owner change anything; a coach only claims, for themselves", async () => {
+  it("8 only the owner changes a pitcher - nobody claims or joins one", async () => {
     await assertSucceeds(updateDoc(doc(db("owner"), P), { name: "Renamed" }));
-    await assertSucceeds(updateDoc(doc(db("claimer"), C), { name: "Renamed" }));
+    await assertSucceeds(updateDoc(doc(db("owner"), C), { name: "Renamed" }), "the owner, even with an old claim on it");
+    await assertFails(updateDoc(doc(db("claimer"), C), { name: "Renamed" }));
     await assertFails(updateDoc(doc(db("coach"), P), { name: "Hijacked" }));
-    await assertFails(updateDoc(doc(db("coach"), P), { claimedByUid: "stranger" }));
-    await assertSucceeds(updateDoc(doc(db("coach"), P), { claimedByUid: "coach" }));
+    await assertFails(updateDoc(doc(db("coach"), P), { claimedByUid: "coach" }), "no more Reclaim");
+    await assertFails(setDoc(doc(db("newcoach"), P), { sharedWith: arrayUnion("newcoach"), inviteToken: "mine" }, { merge: true }),
+      "no more joining, even with a once-redeemed invite");
     await assertFails(updateDoc(doc(db("stranger"), P), { name: "Hijacked" }));
-  });
-
-  it("G2 adding yourself to sharedWith takes an invite for this pitcher you redeemed", async () => {
-    const join = (uid, token) =>
-      setDoc(doc(db(uid), P), { sharedWith: arrayUnion(uid), ...(token ? { inviteToken: token } : {}) }, { merge: true });
-    await assertFails(join("newcoach"), "knowing the id is not enough");
-    await assertFails(join("newcoach", "open"), "an invite nobody has redeemed");
-    await assertFails(join("newcoach", "theirs"), "an invite someone else redeemed");
-    await assertFails(join("newcoach", "otherPitcher"), "an invite for another pitcher");
-    await assertFails(join("newcoach", "mineExpired"), "an expired invite");
-    await assertFails(join("newcoach", "nosuchtoken"), "an invite that doesn't exist");
-    await assertSucceeds(join("newcoach", "mine"));
-    await assertSucceeds(join("newcoach", "mine"), "re-opening your own link is harmless");
-  });
-
-  it("G2 joining can't remove anyone or change anything else", async () => {
-    await assertFails(setDoc(doc(db("newcoach"), P),
-      { sharedWith: ["newcoach"], inviteToken: "mine" }, { merge: true }), "drops coach");
-    await assertFails(setDoc(doc(db("newcoach"), P),
-      { sharedWith: arrayUnion("newcoach"), inviteToken: "mine", name: "Hijacked" }, { merge: true }));
-    await assertFails(updateDoc(doc(db("coach"), P), { sharedWith: arrayRemove("coach") }),
-      "even removing yourself is not a join");
   });
 
   it("9 only the owner deletes a pitcher", async () => {
@@ -244,39 +242,25 @@ describe("pitchers (rules 6-10)", () => {
     await assertSucceeds(deleteDoc(doc(db("owner"), P)));
   });
 
-  it("10 stats: readers read, only the server writes", async () => {
+  it("10 stats: only the owner reads, only the server writes", async () => {
     await assertSucceeds(getDoc(doc(db("owner"), `${P}/stats/all`)));
-    await assertSucceeds(getDoc(doc(db("coach"), `${P}/stats/all`)));
+    await assertFails(getDoc(doc(db("coach"), `${P}/stats/all`)));
     await assertFails(getDoc(doc(db("stranger"), `${P}/stats/all`)));
     await assertFails(setDoc(doc(db("owner"), `${P}/stats/all`), { pitches: 999 }));
   });
 });
 
-describe("pitcher invites (rule 11)", () => {
-  it("anyone reads an unexpired invite; an expired one only its owner", async () => {
-    await assertSucceeds(getDoc(doc(db("stranger"), "pitcherInviteTokens/open")));
-    await assertFails(getDoc(doc(db("stranger"), "pitcherInviteTokens/expired")));
-    await assertSucceeds(getDoc(doc(db("owner"), "pitcherInviteTokens/expired")));
-  });
-
-  it("owner creates, lists and revokes their own", async () => {
-    await assertSucceeds(setDoc(doc(db("owner"), "pitcherInviteTokens/new"), { ownerUid: "owner", pitcherId: PITCHER }));
-    await assertFails(setDoc(doc(db("coach"), "pitcherInviteTokens/new2"), { ownerUid: "owner", pitcherId: PITCHER }));
-    await assertFails(setDoc(doc(db("owner"), "pitcherInviteTokens/new3"), { ownerUid: "owner" }), "must name a pitcher");
-    await assertSucceeds(getDocs(query(collection(db("owner"), "pitcherInviteTokens"), where("ownerUid", "==", "owner"))));
-    await assertFails(getDocs(collection(db("owner"), "pitcherInviteTokens")));
-    await assertFails(deleteDoc(doc(db("stranger"), "pitcherInviteTokens/open")));
-    await assertSucceeds(deleteDoc(doc(db("owner"), "pitcherInviteTokens/open")));
-  });
-
-  it("the redeemer marks it used once, as themselves, changing nothing else", async () => {
-    await assertFails(updateDoc(doc(db("newcoach"), "pitcherInviteTokens/open"), { redeemedByUid: "other" }));
+describe("pitcher invites (rule 11, closed 2026-11-30)", () => {
+  it("nobody reads, lists, creates, redeems or deletes one - not even its owner", async () => {
+    for (const uid of ["owner", "newcoach", "stranger"]) {
+      await assertFails(getDoc(doc(db(uid), "pitcherInviteTokens/open")), `${uid} reads`);
+      await assertFails(getDoc(doc(db(uid), "pitcherInviteTokens/mine")), `${uid} reads a redeemed one`);
+    }
+    await assertFails(getDocs(query(collection(db("owner"), "pitcherInviteTokens"), where("ownerUid", "==", "owner"))));
+    await assertFails(setDoc(doc(db("owner"), "pitcherInviteTokens/new"), { ownerUid: "owner", pitcherId: PITCHER }));
     await assertFails(updateDoc(doc(db("newcoach"), "pitcherInviteTokens/open"),
-      { redeemedByUid: "newcoach", pitcherId: CLAIMED }));
-    await assertSucceeds(updateDoc(doc(db("newcoach"), "pitcherInviteTokens/open"),
       { redeemedByUid: "newcoach", redeemedAt: Timestamp.now() }));
-    await assertFails(updateDoc(doc(db("third"), "pitcherInviteTokens/open"), { redeemedByUid: "third" }),
-      "already used");
+    await assertFails(deleteDoc(doc(db("owner"), "pitcherInviteTokens/open")));
   });
 });
 

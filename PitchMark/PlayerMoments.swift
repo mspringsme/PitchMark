@@ -74,6 +74,9 @@ struct PlayerMomentsButton: View {
     let name: String
     var hitterIds: [String] = []
     var pitcherIds: [String] = []
+    /// The player sheet's action grid (PlayerStatsHub): a plain Label, so
+    /// the grid's chip style sizes and colours it like the others.
+    var hubStyle = false
 
     @EnvironmentObject var authManager: AuthManager
     @ObservedObject private var index = PlayerMomentsIndex.shared
@@ -82,6 +85,19 @@ struct PlayerMomentsButton: View {
     var body: some View {
         let count = index.moments(hitterIds: hitterIds, pitcherIds: pitcherIds).count
         if count > 0 {
+            if hubStyle {
+                Button {
+                    showSheet = true
+                } label: {
+                    Label("Moments (\(count))", systemImage: "video.fill")
+                }
+                .accessibilityLabel("\(count) Moment\(count == 1 ? "" : "s") of \(name)")
+                .accessibilityIdentifier("player.moments.\(name)")
+                .appSheet(isPresented: $showSheet, chrome: .handle) {
+                    PlayerMomentsSheet(name: name, hitterIds: hitterIds, pitcherIds: pitcherIds) { showSheet = false }
+                        .environmentObject(authManager)
+                }
+            } else {
             Button {
                 showSheet = true
             } label: {
@@ -99,6 +115,7 @@ struct PlayerMomentsButton: View {
             .appSheet(isPresented: $showSheet, chrome: .handle) {
                 PlayerMomentsSheet(name: name, hitterIds: hitterIds, pitcherIds: pitcherIds) { showSheet = false }
                     .environmentObject(authManager)
+            }
             }
         }
     }

@@ -4,8 +4,9 @@
 //
 // Roles:
 //   owner    - created the pitcher / hitter (ownerUid)
-//   claimer  - claimed the pitcher (claimedByUid): the active owner
-//   coach    - the pitcher is shared with them (sharedWith)
+//   claimer  - an old claimedByUid on the pitcher (Reclaim, removed with
+//              pitcher sharing 2026-11-30): gets nothing now
+//   coach    - an old sharedWith entry (removed 2026-11-30): gets nothing now
 //   stranger - signed in, no connection
 
 import { readFileSync } from "node:fs";
@@ -71,30 +72,24 @@ describe("pitchers/{id}/pitchEvents", () => {
     await assertFails(setDoc(doc(db("coach"), path("new")), pitch("owner")));
   });
 
-  it("active owner of a claimed pitcher can read, add, edit and delete", async () => {
-    await assertSucceeds(getDoc(doc(db("claimer"), claimed("existing"))));
-    await assertSucceeds(setDoc(doc(db("claimer"), claimed("new")), pitch("claimer")));
-    await assertSucceeds(updateDoc(doc(db("claimer"), claimed("existing")), { outcome: "2B" }));
-    await assertSucceeds(deleteDoc(doc(db("claimer"), claimed("existing"))));
-  });
-
-  it("original owner of a claimed pitcher can read but no longer add, edit or delete", async () => {
+  // Approved 2026-11-30 (pitcher sharing removed): only the owner.
+  it("an old claim gives the claimer nothing; the owner keeps full control", async () => {
+    await assertFails(getDoc(doc(db("claimer"), claimed("existing"))));
+    await assertFails(setDoc(doc(db("claimer"), claimed("new")), pitch("claimer")));
+    await assertFails(updateDoc(doc(db("claimer"), claimed("existing")), { outcome: "2B" }));
+    await assertFails(deleteDoc(doc(db("claimer"), claimed("existing"))));
     await assertSucceeds(getDoc(doc(db("owner"), claimed("existing"))));
-    await assertFails(setDoc(doc(db("owner"), claimed("new")), pitch("owner")));
-    await assertFails(updateDoc(doc(db("owner"), claimed("existing")), { outcome: "2B" }));
-    await assertFails(deleteDoc(doc(db("owner"), claimed("existing"))));
+    await assertSucceeds(setDoc(doc(db("owner"), claimed("new")), pitch("owner")));
+    await assertSucceeds(updateDoc(doc(db("owner"), claimed("existing")), { outcome: "2B" }));
+    await assertSucceeds(deleteDoc(doc(db("owner"), claimed("existing"))));
   });
 
-  it("shared coach can read and add rows they wrote", async () => {
-    await assertSucceeds(getDoc(doc(db("coach"), path("byOwner"))));
-    await assertSucceeds(setDoc(doc(db("coach"), path("new")), pitch("coach")));
-  });
-
-  it("shared coach can edit and delete only their own rows", async () => {
-    await assertSucceeds(updateDoc(doc(db("coach"), path("byCoach")), { outcome: "2B" }));
-    await assertFails(updateDoc(doc(db("coach"), path("byOwner")), { outcome: "2B" }));
-    await assertFails(deleteDoc(doc(db("coach"), path("byOwner"))));
-    await assertSucceeds(deleteDoc(doc(db("coach"), path("byCoach"))));
+  it("an old sharedWith gives a coach nothing - not even the rows they once wrote", async () => {
+    await assertFails(getDoc(doc(db("coach"), path("byOwner"))));
+    await assertFails(getDoc(doc(db("coach"), path("byCoach"))));
+    await assertFails(setDoc(doc(db("coach"), path("new")), pitch("coach")));
+    await assertFails(updateDoc(doc(db("coach"), path("byCoach")), { outcome: "2B" }));
+    await assertFails(deleteDoc(doc(db("coach"), path("byCoach"))));
   });
 
   it("stranger and signed-out users are denied", async () => {
@@ -146,16 +141,16 @@ describe("career rows changed after the game", () => {
     await assertSucceeds(setDoc(doc(db("owner"), pitcherRow("byOwner")), pitch("owner", { outcome: "HR" })));
   });
 
-  it("rule 12: a shared coach can replace their own row but not anyone else's", async () => {
-    await assertSucceeds(setDoc(doc(db("coach"), pitcherRow("byCoach")), pitch("coach", { outcome: "2B" })));
+  it("rule 12: a once-shared coach can't replace any row, even their own (2026-11-30)", async () => {
+    await assertFails(setDoc(doc(db("coach"), pitcherRow("byCoach")), pitch("coach", { outcome: "2B" })));
     await assertFails(setDoc(doc(db("coach"), pitcherRow("byOwner")), pitch("coach", { outcome: "2B" })));
   });
 
   it("rule 12: unlinking the batter clears the roster fields on the row", async () => {
     await assertSucceeds(updateDoc(doc(db("owner"), pitcherRow("byOwner")),
       { opponentJersey: "12", opponentBatterId: deleteField(), hitterId: deleteField() }));
-    await assertSucceeds(updateDoc(doc(db("coach"), pitcherRow("byCoach")),
-      { opponentJersey: "12", hitterId: deleteField() }));
+    await assertFails(updateDoc(doc(db("coach"), pitcherRow("byCoach")),
+      { opponentJersey: "12", hitterId: deleteField() }), "not a once-shared coach (2026-11-30)");
   });
 
   it("rule 12: moving a pitch deletes the old pitcher's row and adds it to the new one's", async () => {
@@ -165,12 +160,12 @@ describe("career rows changed after the game", () => {
     await assertSucceeds(deleteDoc(doc(db("owner"), pitcherRow("byOwner"))));
     await assertSucceeds(setDoc(doc(db("owner"), "pitchers/pitcher3/pitchEvents/byOwner"),
       pitch("owner", { pitcherId: "pitcher3" })));
-    await assertSucceeds(setDoc(doc(db("coach"), "pitchers/pitcher3/pitchEvents/byCoach"),
-      pitch("coach", { pitcherId: "pitcher3" })));
+    await assertFails(setDoc(doc(db("coach"), "pitchers/pitcher3/pitchEvents/byCoach"),
+      pitch("coach", { pitcherId: "pitcher3" })), "only the owner adds (2026-11-30)");
   });
 
-  it("rule 13: anyone the pitcher isn't shared with can't replace, unlink or delete a row", async () => {
-    for (const who of ["stranger", "partner"]) {
+  it("rule 13: anyone but the pitcher's owner can't replace, unlink or delete a row", async () => {
+    for (const who of ["stranger", "partner", "coach", "claimer"]) {
       await assertFails(setDoc(doc(db(who), pitcherRow("byOwner")), pitch(who)));
       await assertFails(updateDoc(doc(db(who), pitcherRow("byOwner")), { hitterId: deleteField() }));
       await assertFails(deleteDoc(doc(db(who), pitcherRow("byOwner"))));

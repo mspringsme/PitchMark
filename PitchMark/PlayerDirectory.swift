@@ -88,6 +88,42 @@ enum PlayerDirectoryScope: Hashable {
     case all
 }
 
+/// The game screen's pitcher picker (2026-11-29, user's call): the
+/// pitching team's pitchers, that team's players, or every team's players
+/// (a sub). No team set = nobody in the two team scopes.
+enum PitcherPickerScope: Hashable, CaseIterable {
+    case teamPitchers
+    case teamPlayers
+    case allTeams
+
+    var title: String {
+        switch self {
+        case .teamPitchers: return "Pitchers"
+        case .teamPlayers: return "Players"
+        case .allTeams: return "All Teams' Players"
+        }
+    }
+
+    func rows(_ rows: [PlayerDirectoryRow], teamId: String?) -> [PlayerDirectoryRow] {
+        switch self {
+        case .allTeams:
+            return rows
+        case .teamPlayers, .teamPitchers:
+            guard let teamId, !teamId.isEmpty else { return [] }
+            return rows.filter { row in
+                row.teams.contains { $0.id == teamId } && (self == .teamPlayers || row.isPitcher)
+            }
+        }
+    }
+
+    /// Opens on the team's pitchers, else its players, else everyone.
+    static func initial(_ rows: [PlayerDirectoryRow], teamId: String?) -> PitcherPickerScope {
+        if !PitcherPickerScope.teamPitchers.rows(rows, teamId: teamId).isEmpty { return .teamPitchers }
+        if !PitcherPickerScope.teamPlayers.rows(rows, teamId: teamId).isEmpty { return .teamPlayers }
+        return teamId == nil ? .allTeams : .teamPitchers
+    }
+}
+
 struct PlayerDirectoryFilter: Equatable {
     var teamIds: Set<String> = []
     var ageGroups: Set<TeamAgeGroup> = []
@@ -436,6 +472,9 @@ struct PlayerDirectoryRowView<Accessory: View>: View {
     var isSelected: Bool = false
     /// Home marks a player who is only on other coaches' teams.
     var isOtherCoachesPlayer: Bool = false
+    /// Home's Players list (2026-11-30): bigger name and captions. The
+    /// pickers keep the compact size.
+    var largeText: Bool = false
     @ViewBuilder var accessory: () -> Accessory
 
     var body: some View {
@@ -443,7 +482,7 @@ struct PlayerDirectoryRowView<Accessory: View>: View {
             VStack(spacing: 4) {
                 PlayerDirectoryAvatar(row: row, size: 52)
                 Text(teamCaption)
-                    .font(.caption2.weight(.semibold))
+                    .font(largeText ? .caption.weight(.semibold) : .caption2.weight(.semibold))
                     .foregroundStyle(row.teams.isEmpty ? .secondary : .primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -454,28 +493,30 @@ struct PlayerDirectoryRowView<Accessory: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(row.name)
-                        .font(.subheadline.weight(.bold))
+                        .font(largeText ? .title3.weight(.bold) : .subheadline.weight(.bold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        .minimumScaleFactor(largeText ? 0.75 : 1)
                     if let jersey = row.jersey, !jersey.isEmpty {
                         Text("#\(jersey)")
-                            .font(.subheadline.weight(.bold))
+                            .font(largeText ? .title3.weight(.bold) : .subheadline.weight(.bold))
                             .foregroundStyle(.primary)
                     }
                 }
                 // One team's season would be misleading under "Multiple".
                 if row.teams.count == 1, let team = row.teams.first {
                     TeamDesignationBadge(designation: team.designation, alignment: .leading)
+                        .dynamicTypeSize(largeText ? .xLarge : .medium)
                 }
 
                 if !row.isPitcher {
                     Text("Bats only")
-                        .font(.caption2)
+                        .font(largeText ? .subheadline : .caption2)
                         .foregroundStyle(.secondary)
                 }
                 if isArchived {
                     Text("Archived")
-                        .font(.caption2.weight(.semibold))
+                        .font(largeText ? .subheadline.weight(.semibold) : .caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
                 if isOtherCoachesPlayer {
@@ -641,6 +682,46 @@ struct PlayerDirectoryFilterSheet: View {
 
 // MARK: - Picker
 
+/// The pitcher picker's three scopes as separate pills with clear gaps
+/// (2026-11-29, user: in one segmented capsule they blended together).
+struct PitcherScopeChips: View {
+    @Binding var selection: PitcherPickerScope
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(PitcherPickerScope.allCases, id: \.self) { scope in
+                let isOn = scope == selection
+                Button {
+                    selection = scope
+                } label: {
+                    Text(scope.title)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity)
+                        .foregroundStyle(isOn ? Color.white : Color.primary)
+                        .background(Capsule(style: .continuous)
+                            .fill(isOn ? Color.pitchMarkActiveGray : Color(.systemBackground)))
+                        .overlay(Capsule(style: .continuous)
+                            .stroke(isOn ? Color.pitchMarkActiveGray : Color(.systemGray3), lineWidth: 1.5))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("picker.scope.\(scope)")
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+    }
+}
+
+/// The team a pitcher picker is scoped to (PitcherPickerScope).
+struct PitcherTeamScope: Equatable {
+    var teamId: String?
+    var teamName: String
+}
+
 /// Home's Players list as a chooser: same rows, same scope toggle, same
 /// filter - tap selects instead of opening a gear menu.
 struct PlayerPickerSheet: View {
@@ -660,16 +741,31 @@ struct PlayerPickerSheet: View {
     /// where pitching is beside the point (linking a roster player), which
     /// passes `.all`.
     var initialScope: PlayerDirectoryScope? = nil
+    /// The game's pitcher picker: Pitchers / Players / All Teams' Players
+    /// (PitcherPickerScope) for this team instead of Pitchers / All. Nil =
+    /// the plain toggle.
+    var pitcherTeamScope: PitcherTeamScope? = nil
+    /// Top actions sized to their text, not stretched across the sheet.
+    var compactTopActions = false
     var isSelected: (PlayerDirectoryRow) -> Bool = { _ in false }
     let onSelect: (PlayerDirectoryRow) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var scope: PlayerDirectoryScope = .pitchers
+    @State private var teamScope: PitcherPickerScope = .teamPitchers
     @State private var filter = PlayerDirectoryFilter()
     @State private var didSeedScope = false
 
     private var visibleRows: [PlayerDirectoryRow] {
-        PlayerDirectory.filtered(
+        if let pitcherTeamScope {
+            return PlayerDirectory.filtered(
+                teamScope.rows(rows, teamId: pitcherTeamScope.teamId),
+                scope: .all,
+                filter: filter,
+                archivedPitcherIds: archivedPitcherIds
+            )
+        }
+        return PlayerDirectory.filtered(
             rows,
             scope: scope,
             filter: filter,
@@ -689,9 +785,14 @@ struct PlayerPickerSheet: View {
                                 action.action()
                                 dismiss()
                             } label: {
-                                actionRow(action)
+                                if compactTopActions {
+                                    compactActionRow(action)
+                                } else {
+                                    actionRow(action)
+                                }
                             }
                             .buttonStyle(.plain)
+                            .accessibilityIdentifier("picker.topAction")
                         }
 
                         let visible = visibleRows
@@ -741,17 +842,24 @@ struct PlayerPickerSheet: View {
             guard !didSeedScope else { return }
             didSeedScope = true
             scope = initialScope ?? PlayerDirectory.initialScope(for: rows)
+            if let pitcherTeamScope {
+                teamScope = PitcherPickerScope.initial(rows, teamId: pitcherTeamScope.teamId)
+            }
         }
     }
 
     private var header: some View {
         HStack(spacing: 8) {
-            CapsuleSegmentedControl(
-                options: [("Pitchers", PlayerDirectoryScope.pitchers), ("All", PlayerDirectoryScope.all)],
-                selection: $scope,
-                segmentMinWidth: 60
-            )
-            .font(.caption)
+            if pitcherTeamScope != nil {
+                PitcherScopeChips(selection: $teamScope)
+            } else {
+                CapsuleSegmentedControl(
+                    options: [("Pitchers", PlayerDirectoryScope.pitchers), ("All", PlayerDirectoryScope.all)],
+                    selection: $scope,
+                    segmentMinWidth: 60
+                )
+                .font(.caption)
+            }
 
             Spacer(minLength: 4)
 
@@ -780,6 +888,15 @@ struct PlayerPickerSheet: View {
     }
 
     private var emptyText: String {
+        if let pitcherTeamScope, teamScope != .allTeams {
+            if pitcherTeamScope.teamId == nil {
+                return "No team set for this side yet. Switch to All Teams' Players, or set the team."
+            }
+            if teamScope == .teamPitchers {
+                return "No one on \(pitcherTeamScope.teamName) is listed at P. Switch to Players, or add P to their positions on the roster."
+            }
+            return "No players on \(pitcherTeamScope.teamName) yet."
+        }
         if scope == .pitchers, rows.contains(where: { !$0.isPitcher }) {
             return "No one here is listed at P. Switch to All, or add P to their positions on the team's roster."
         }
@@ -791,6 +908,25 @@ struct PlayerPickerSheet: View {
 
     private func isArchived(_ row: PlayerDirectoryRow) -> Bool {
         row.isArchived(in: archivedPitcherIds)
+    }
+
+    /// Just wide enough for its text (the game's "New Pitcher on Reds").
+    private func compactActionRow(_ action: SelectionSheetAction) -> some View {
+        HStack(spacing: 6) {
+            if let systemImage = action.systemImage {
+                Image(systemName: systemImage)
+                    .font(.subheadline.weight(.semibold))
+            }
+            Text(action.title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(Capsule().fill(Color(.secondarySystemBackground)))
+        .overlay(Capsule().stroke(Color.secondary.opacity(0.15), lineWidth: 1))
+        .contentShape(Capsule())
     }
 
     private func actionRow(_ action: SelectionSheetAction) -> some View {
@@ -830,6 +966,8 @@ struct PlayerPickerButton<Label: View>: View {
     var topActions: [SelectionSheetAction] = []
     var emptyMessage: String = "No players available."
     var initialScope: PlayerDirectoryScope? = nil
+    var pitcherTeamScope: PitcherTeamScope? = nil
+    var compactTopActions = false
     var isSelected: (PlayerDirectoryRow) -> Bool = { _ in false }
     let onSelect: (PlayerDirectoryRow) -> Void
     /// Fired on tap, before the sheet presents - the hook for refreshing a
@@ -855,6 +993,8 @@ struct PlayerPickerButton<Label: View>: View {
                 topActions: topActions,
                 emptyMessage: emptyMessage,
                 initialScope: initialScope,
+                pitcherTeamScope: pitcherTeamScope,
+                compactTopActions: compactTopActions,
                 isSelected: isSelected,
                 onSelect: onSelect
             )

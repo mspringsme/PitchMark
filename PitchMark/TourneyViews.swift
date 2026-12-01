@@ -61,6 +61,8 @@ extension EnvironmentValues {
 struct TourneyTeamContext {
     var teams: [Team]
     var createTeam: (String, TeamDesignation, @escaping (Team?) -> Void) -> Void
+    /// Which teams are in My Teams (TeamPickerOrder); nil = one list.
+    var mineTeamIds: Set<String>? = nil
 }
 
 private struct TourneyTeamContextKey: EnvironmentKey {
@@ -1407,6 +1409,7 @@ struct TourneyGameEditorSheet: View {
                 if let teamContext {
                     GameTeamPickers(
                         myTeams: teamContext.teams,
+                        mineTeamIds: teamContext.mineTeamIds,
                         ourTeamId: $game.ourTeamId,
                         opponentTeamId: $game.opponentTeamId,
                         opponentName: $game.opponent,

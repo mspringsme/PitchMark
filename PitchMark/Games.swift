@@ -148,6 +148,12 @@ struct Game: Identifiable, Codable {
     var us: Int = 0
     var them: Int = 0
     var progressUpdatedAt: Date? = nil
+    /// When the game actually started (2026-11-30): set once, with the
+    /// first real activity saved from the owner's tracker (a pitch, count,
+    /// hit, walk, run or a later inning) - never the scheduled time. Nil on
+    /// every game before this and on games started from older builds.
+    /// Drives Home's Last / Live timer (LastLive.swift).
+    var startedAt: Date? = nil
 
     // Shared “pending pitch” state (owner sets; joiner reads; joiner can clear)
     var pending: PendingPitch? = nil

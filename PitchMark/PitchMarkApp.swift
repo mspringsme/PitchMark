@@ -185,10 +185,9 @@ struct RootView: View {
                     UserDefaults.standard.removeObject(forKey: "pendingInviteToken")
                     joinLiveGameByInviteToken(token)
                 }
-                if let token = UserDefaults.standard.string(forKey: "pendingPitcherInviteToken"), !token.isEmpty {
-                    UserDefaults.standard.removeObject(forKey: "pendingPitcherInviteToken")
-                    joinPitcherByInviteToken(token)
-                }
+                // Pitcher sharing was removed (2026-11-30): drop any link
+                // saved before sign-in by an older build.
+                UserDefaults.standard.removeObject(forKey: "pendingPitcherInviteToken")
                 if let shareId = UserDefaults.standard.string(forKey: "pendingTourneyShareId"), !shareId.isEmpty {
                     UserDefaults.standard.removeObject(forKey: "pendingTourneyShareId")
                     handleTourneyLink(shareId)
@@ -228,12 +227,13 @@ struct RootView: View {
             handleTeamInviteLink(token)
             return
         }
+        // An old Share Pitcher link: sharing was removed (2026-11-30). Say
+        // so rather than doing nothing on the tap.
         if let token = pitcherInviteToken(from: url), !token.isEmpty {
-            if authManager.isSignedIn {
-                joinPitcherByInviteToken(token)
-            } else {
-                UserDefaults.standard.set(token, forKey: "pendingPitcherInviteToken")
-            }
+            rootAlert = RootAlert(
+                title: "Link No Longer Works",
+                message: "Sharing a pitcher between coaches has been retired. Ask the coach to add you to their team instead."
+            )
             return
         }
 
@@ -331,30 +331,6 @@ struct RootView: View {
                     )
                 case .failure(let err):
                     debugLog("❌ Invite link join failed:", err.localizedDescription)
-                }
-            }
-        }
-    }
-
-    /// Both paths report to the user. Previously success was silent and
-    /// failure was `debugLog` only, so tapping an invite looked identical
-    /// whether it worked, was expired, or was never a valid token.
-    private func joinPitcherByInviteToken(_ token: String) {
-        authManager.joinPitcherByInviteToken(token: token) { result in
-            DispatchQueue.main.async {
-                switch result {
-                case .success(let pitcher):
-                    NotificationCenter.default.post(name: .pitcherSharedUpdated, object: nil)
-                    rootAlert = RootAlert(
-                        title: "Pitcher Shared",
-                        message: "\(pitcher.name) was added to your players. Their owner still records games with them - use Copy from the player's menu if you need your own profile."
-                    )
-                case .failure(let err):
-                    debugLog("❌ Pitcher invite join failed:", err.localizedDescription)
-                    rootAlert = RootAlert(
-                        title: "Invite Not Accepted",
-                        message: err.localizedDescription
-                    )
                 }
             }
         }
@@ -563,6 +539,21 @@ struct PitchMarkApp: App {
 
     @StateObject private var authManager = AuthManager()
     @StateObject private var subscriptionManager = SubscriptionManager()
+    /// Listening before the first games load can report (Home's Last / Live
+    /// tile, LastLive.swift) - a late listener would miss it.
+    @StateObject private var gamesLoadStatus = GamesLoadStatus.shared
+
+    init() {
+        // UI tests: an in-memory seed game ("ui-...") opened by one test is
+        // saved as the open game and would leak into the next launch
+        // ("A Game Is Open"). Real game ids and the demo game never match.
+        if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-UITest") }),
+           let open = UserDefaults.standard.string(forKey: PitchTrackerView.DefaultsKeys.activeGameId),
+           open.hasPrefix("ui-") {
+            UserDefaults.standard.removeObject(forKey: PitchTrackerView.DefaultsKeys.activeGameId)
+            UserDefaults.standard.removeObject(forKey: PitchTrackerView.DefaultsKeys.activeGameOwnerUserId)
+        }
+    }
 
     var body: some Scene {
         WindowGroup {

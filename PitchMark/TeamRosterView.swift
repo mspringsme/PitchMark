@@ -130,43 +130,6 @@ struct TeamRosterView: View {
     var body: some View {
         NavigationView {
             List {
-                Section {
-                    Button {
-                        showFieldingStats = true
-                    } label: {
-                        Label("Team Fielding Stats", systemImage: "baseball.diamond.bases")
-                    }
-                    .accessibilityIdentifier("team.fieldingStats")
-                    Button {
-                        showBattingStats = true
-                    } label: {
-                        Label("Team Batting Stats", systemImage: "figure.baseball")
-                    }
-                    .accessibilityIdentifier("team.battingStats")
-                    NavigationLink {
-                        TeamScheduleHost(
-                            team: selection.team,
-                            canEdit: TeamAccessRules.schedules(team: selection.team, membership: selection.membership,
-                                                               uid: authManager.user?.uid ?? "")
-                        )
-                        .environmentObject(authManager)
-                    } label: {
-                        Label("Team Schedule", systemImage: "calendar")
-                    }
-                    .accessibilityIdentifier("team.schedule")
-                }
-
-                TeamSponsorSection(team: selection.team, isTeamOwner: isTeamOwner, presentation: rosterExtras)
-
-                TeamTradingCardsSection(team: selection.team, presentation: rosterExtras)
-
-                if isTeamOwner {
-                    TeamMembersSection(model: teamMembers)
-                    if let teamId = selection.team.id {
-                        TeamFollowersSection(teamId: teamId, teamName: selection.team.name, members: teamMembers)
-                    }
-                }
-
                 Section("Roster") {
                     if activePlayers.isEmpty {
                         Text(isTeamOwner ? "No players yet - add your first one below." : "No players on this roster yet.")
@@ -242,6 +205,43 @@ struct TeamRosterView: View {
                         Text("Add Player")
                     }
                 }
+                Section {
+                    Button {
+                        showFieldingStats = true
+                    } label: {
+                        Label("Fielding Stats", systemImage: "baseball.diamond.bases")
+                    }
+                    .accessibilityIdentifier("team.fieldingStats")
+                    Button {
+                        showBattingStats = true
+                    } label: {
+                        Label("Batting Stats", systemImage: "figure.baseball")
+                    }
+                    .accessibilityIdentifier("team.battingStats")
+                    NavigationLink {
+                        TeamScheduleHost(
+                            team: selection.team,
+                            canEdit: TeamAccessRules.schedules(team: selection.team, membership: selection.membership,
+                                                               uid: authManager.user?.uid ?? "")
+                        )
+                        .environmentObject(authManager)
+                    } label: {
+                        Label("Team Schedule", systemImage: "calendar")
+                    }
+                    .accessibilityIdentifier("team.schedule")
+                }
+
+                TeamSponsorSection(team: selection.team, isTeamOwner: isTeamOwner, presentation: rosterExtras)
+
+                TeamTradingCardsSection(team: selection.team, presentation: rosterExtras)
+
+                if isTeamOwner {
+                    TeamMembersSection(model: teamMembers)
+                    if let teamId = selection.team.id {
+                        TeamFollowersSection(teamId: teamId, teamName: selection.team.name, members: teamMembers)
+                    }
+                }
+
             }
             .navigationTitle(teamName)
             .navigationBarTitleDisplayMode(.inline)

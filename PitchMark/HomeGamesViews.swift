@@ -167,6 +167,11 @@ struct HomeUpcomingSheets: ViewModifier {
     @Binding var teamPageTarget: TeamPageTarget?
     @Binding var showJoinTeam: Bool
     @Binding var showStartStatsQuestion: Bool
+    /// A practice / event being added or edited (TeamEventEditor).
+    @Binding var editingEvent: TeamEvent?
+    let isNewEvent: Bool
+    /// My Teams, listed first in the event's team picker.
+    let eventMineTeamIds: Set<String>?
     let startingKind: GameKind
     @ObservedObject var store: TourneyStore
     let card: (HomeGameList.Item) -> AnyView
@@ -190,6 +195,14 @@ struct HomeUpcomingSheets: ViewModifier {
             }
             .appSheet(isPresented: $showJoinTeam, chrome: .handle) {
                 JoinTeamSheet(onJoined: onJoined)
+            }
+            .appSheet(item: $editingEvent, chrome: .handle) { event in
+                TeamEventEditor(event: event, isNew: isNewEvent,
+                                teams: event.teamId.isEmpty ? store.editableTeams
+                                    : store.editableTeams.filter { $0.id == event.teamId },
+                                mineTeamIds: eventMineTeamIds,
+                                onSave: { store.saveTeamEvent($0) },
+                                onDelete: { store.deleteTeamEvent($0) })
             }
             .gameStatsQuestionDialog(isPresented: $showStartStatsQuestion, kind: startingKind, onAnswer: onStatsAnswer)
     }

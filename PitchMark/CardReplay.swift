@@ -56,6 +56,21 @@ enum CardReplayRules {
         return (PitchReplayRules.replayPitch(from: feed), PlayAnimationPlan.make(for: feed))
     }
 
+    /// The field animation alone (ball, runners) for a card's Play
+    /// button - nil for a ball, strike or foul, which never animate.
+    static func fieldPlan(for event: PitchEvent, in all: [PitchEvent]) -> PlayAnimationPlan? {
+        feedEvent(for: event, in: all).flatMap(PlayAnimationPlan.make(for:))
+    }
+
+    /// A base-running card's animation, built from the feed's own runner
+    /// event so it plays what a follower sees.
+    static func fieldPlan(for runner: RunnerEvent) -> PlayAnimationPlan? {
+        let feed = GameFeedRules.event(from: runner, id: GameFeedRules.runnerFeedId(runner),
+                                       situation: .init(inning: runner.inning ?? 1),
+                                       runnerName: nil, showLastNames: false)
+        return PlayAnimationPlan.make(for: feed)
+    }
+
     /// A card gets the Pitch button when its pitch is a game pitch - every
     /// game pitch has a spot (the parser falls back to the nearest one).
     static func canReplay(_ event: PitchEvent, in all: [PitchEvent]) -> Bool {
@@ -162,7 +177,23 @@ struct CardReplayPresenter: ViewModifier {
                 },
                 finished: { event in
                     if autoPlayId == event.identity { autoPlayId = nil }
-                }
+                },
+                field: { event, all, done in
+                    guard let plan = CardReplayRules.fieldPlan(for: event, in: all) else { return nil }
+                    return AnyView(PlayAnimationView(plan: plan, onFinish: done)
+                        .frame(height: 190)
+                        .clipShape(RoundedRectangle(cornerRadius: 10)))
+                },
+                hasField: { event, all in CardReplayRules.fieldPlan(for: event, in: all) != nil }
+            ))
+            .environment(\.runnerCardReplay, RunnerCardReplay(
+                field: { runner, done in
+                    guard let plan = CardReplayRules.fieldPlan(for: runner) else { return nil }
+                    return AnyView(PlayAnimationView(plan: plan, onFinish: done)
+                        .frame(height: 190)
+                        .clipShape(RoundedRectangle(cornerRadius: 10)))
+                },
+                hasField: { CardReplayRules.fieldPlan(for: $0) != nil }
             ))
             .appSheet(item: $request) { r in
                 CoachAtBatReplaySheet(title: r.title, atBats: r.atBats, startIndex: r.index, startPitchId: r.pitchId)
