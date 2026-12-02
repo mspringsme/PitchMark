@@ -17,6 +17,15 @@ extension Notification.Name {
     // in-use status (clears activeGameId and tears the tracker's listeners
     // down), so the game - and the teams/players on it - become deletable.
     static let activeGameShouldClose = Notification.Name("activeGameShouldClose")
+    // The tracker's "Final Score…" (2026-12-01): Home opens its Final Score
+    // sheet for this game ("gameId"), which knows the team schedule rules.
+    static let finalScoreRequested = Notification.Name("finalScoreRequested")
+    // A finalized game's score changed in the tracker ("gameId", "us",
+    // "them"): Home moves its final (and the team's official one).
+    static let finalizedScoreChanged = Notification.Name("finalizedScoreChanged")
+    // Home set a game's final ("gameId", "us", "them"): the tracker's
+    // scoreboard follows when that game is open.
+    static let finalScoreApplied = Notification.Name("finalScoreApplied")
 
     // Fired by the tracker when creating a code grid key is the only thing
     // that can clear the screen the coach is looking at (no key exists, so

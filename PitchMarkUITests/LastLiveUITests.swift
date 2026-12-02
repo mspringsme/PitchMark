@@ -54,11 +54,22 @@ final class LastLiveUITests: XCTestCase {
         for part in ["Comets", "won", "us 7", "them 2"] { waitForLabel(tile, contains: part) }
         XCTAssertTrue(app.staticTexts["7–2"].exists, "the score, ours first")
         XCTAssertTrue(app.staticTexts["W"].exists, "the result")
+        // Since 2026-12-01 LAST opens the game's summary; Open Game is there.
         tile.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["pastGame.card"].waitForExistence(timeout: 5), "the summary")
+        // Never finalized: the card says so and shows the scoreboard the
+        // tile showed, not as a final.
+        XCTAssertTrue(app.descendants(matching: .any)["pastGame.noFinal"].exists, "no final yet")
+        let board = app.descendants(matching: .any)["pastGame.scoreboard"]
+        XCTAssertTrue(board.exists && board.label.contains("7–2"), "the scoreboard, not final: \(board.label)")
+        XCTAssertTrue(app.buttons["pastGame.finalScore"].exists, "Add Final Score is right there")
+        let open = app.buttons["pastGame.open"]
+        for _ in 0..<5 where !open.isHittable { app.swipeUp(velocity: .slow) }
+        open.tap()
         let gameTab = app.buttons["Game"]
         XCTAssertTrue(gameTab.waitForExistence(timeout: 5))
         XCTAssertTrue(gameTab.isSelected || app.buttons["Lineup and Batter Detail"].waitForExistence(timeout: 8),
-                      "opens the game, as tapping it in Scheduled does")
+                      "Open Game opens it")
     }
 
     func testLiveShowsScoreInningAndTimeSinceItStarted() {

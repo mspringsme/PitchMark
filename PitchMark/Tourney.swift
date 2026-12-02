@@ -519,12 +519,20 @@ struct TourneyGame: Identifiable, Equatable {
     /// Only carried to Track (a team's single game is a Friendly or
     /// Scrimmage); tourney games are Games. Not saved.
     var kind: GameKind = .game
+    /// The official final score (2026-12-01, GameRecord.swift). The old
+    /// free-text `result` stays for games finalized before.
+    var ourScore: Int? = nil
+    var theirScore: Int? = nil
+    var finalizedAt: Date? = nil
 
     var firestoreData: [String: Any] {
         var data: [String: Any] = ["id": id, "stage": stage.rawValue, "time": Timestamp(date: time),
                                    "field": field, "opponent": opponent, "result": result,
                                    "canceled": canceled]
         data["arriveAt"] = arriveAt.map { Timestamp(date: $0) } ?? NSNull()
+        data["ourScore"] = ourScore ?? NSNull()
+        data["theirScore"] = theirScore ?? NSNull()
+        data["finalizedAt"] = finalizedAt.map { Timestamp(date: $0) } ?? NSNull()
         data["ourTeamId"] = ourTeamId ?? NSNull()
         data["opponentTeamId"] = opponentTeamId ?? NSNull()
         return data
@@ -576,6 +584,9 @@ struct TourneyGame: Identifiable, Equatable {
         opponent = data.string("opponent")
         result = data.string("result")
         canceled = data["canceled"] as? Bool ?? false
+        ourScore = data["ourScore"] as? Int
+        theirScore = data["theirScore"] as? Int
+        finalizedAt = data.date("finalizedAt")
     }
 
     /// "vs Hawks · Field 7", leaving out what's blank.
@@ -1355,6 +1366,45 @@ final class TourneyStore: ObservableObject {
 
     private static func teamCollection(_ teamId: String) -> CollectionReference {
         Firestore.firestore().collection("teams").document(teamId).collection("tourneys")
+    }
+
+    // MARK: Official final scores (2026-12-01, GameRecord.swift)
+
+    /// Whether this user may enter the team's official score for a
+    /// schedule entry: a single game or team tourney game they schedule
+    /// for, or a game in their own tourney. Never a shared tourney's.
+    func canFinalize(_ entry: TeamSchedule.Entry) -> Bool {
+        switch entry.source {
+        case .single:
+            return canEditTeam(entry.teamId ?? "")
+        case .tourney(let tourneyId, _):
+            return tourney(id: tourneyId).map(canEdit) ?? false
+        case .sharedTourney:
+            return false
+        }
+    }
+
+    /// Saves (or clears, with nil) the official final on a schedule entry.
+    /// Callers check `canFinalize` - the rules refuse anyone else anyway.
+    func setOfficialFinal(_ final: FinalScore?, countsInRecord: Bool?, on entry: TeamSchedule.Entry, now: Date = Date()) {
+        switch entry.source {
+        case .single:
+            guard var single = teamGames.first(where: { $0.id == entry.id }) else { return }
+            single.ourScore = final?.ours
+            single.theirScore = final?.theirs
+            single.finalizedAt = final == nil ? nil : (single.finalizedAt ?? now)
+            if single.kind == .friendly { single.countsInRecord = final == nil ? nil : countsInRecord }
+            saveTeamGame(single)
+        case .tourney(let tourneyId, _):
+            guard var tourney = tourney(id: tourneyId),
+                  let index = tourney.games.firstIndex(where: { $0.id == entry.id }) else { return }
+            tourney.games[index].ourScore = final?.ours
+            tourney.games[index].theirScore = final?.theirs
+            tourney.games[index].finalizedAt = final == nil ? nil : (tourney.games[index].finalizedAt ?? now)
+            save(tourney)
+        case .sharedTourney:
+            return
+        }
     }
 
     // MARK: Practices and events (2026-11-30)

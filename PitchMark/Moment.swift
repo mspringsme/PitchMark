@@ -160,6 +160,10 @@ struct Moment: Identifiable, Codable {
     var gameContext: MomentGameContext? = nil
     var gameCaption: GameCaptionOptions? = nil
     var playerTags: [MomentPlayerTag]? = nil
+    /// Tap marks made while recording a game clip (ClipMarks.swift): each
+    /// play at its time into the clip - the clip's chapters. Optional;
+    /// Moments before 2026-12-01 have none.
+    var clipMarks: [ClipMark]? = nil
 
     init(
         createdAt: Date = Date(),

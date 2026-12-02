@@ -72,14 +72,14 @@ enum LastLiveCard {
     /// Real play on the saved scoreboard, or a saved start. Opening a game
     /// stamps `progressUpdatedAt` without any play, so that alone isn't it.
     static func hasStarted(_ game: Game) -> Bool {
-        game.startedAt != nil
+        game.startedAt != nil || game.finalizedAt != nil
             || game.us > 0 || game.them > 0 || game.hits > 0 || game.walks > 0
             || game.balls > 0 || game.strikes > 0 || game.inning > 1
     }
 
     /// When the game last moved.
     static func lastActivity(_ game: Game) -> Date? {
-        [game.progressUpdatedAt, game.startedAt].compactMap { $0 }.max()
+        [game.progressUpdatedAt, game.startedAt, game.finalizedAt].compactMap { $0 }.max()
     }
 
     /// Only this coach's games. An empty participants map (older games)
@@ -101,7 +101,8 @@ enum LastLiveCard {
         // that moved most recently.
         let live = candidates
             .filter { game in
-                guard game.id == openGameId, let moved = lastActivity(game) else { return false }
+                // A finalized game is over (2026-12-01), open or not.
+                guard game.id == openGameId, game.finalizedAt == nil, let moved = lastActivity(game) else { return false }
                 return now.timeIntervalSince(moved) <= staleAfter
             }
             .max { (lastActivity($0) ?? .distantPast) < (lastActivity($1) ?? .distantPast) }
@@ -115,8 +116,11 @@ enum LastLiveCard {
             .filter { $0.id != live?.id }
             .max { (lastActivity($0) ?? $0.date) < (lastActivity($1) ?? $1.date) }
         if let game = last, let id = game.id {
-            return .last(Last(gameId: id, opponent: opponentName(game.opponent), us: game.us, them: game.them,
-                              date: game.date, result: result(us: game.us, them: game.them)))
+            // Its final score when one was entered, else the scoreboard.
+            let us = game.finalizedAt != nil ? (game.finalUs ?? game.us) : game.us
+            let them = game.finalizedAt != nil ? (game.finalThem ?? game.them) : game.them
+            return .last(Last(gameId: id, opponent: opponentName(game.opponent), us: us, them: them,
+                              date: game.date, result: result(us: us, them: them)))
         }
 
         // Nothing to show: say so only once the list has arrived (or

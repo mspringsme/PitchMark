@@ -848,6 +848,25 @@ struct PitchTrackerView: View {
         UserDefaults.standard.set(Array(promptedTrackingModeLiveIds), forKey: DefaultsKeys.promptedTrackingModeLiveIds)
     }
 
+    /// A clip mark's pitch (ClipMarks.swift): the result sheet opens at
+    /// once with the mark's result on - Ball / called / swinging / Out /
+    /// Error through the sheet's bindings, Foul / Hit / HBP through its
+    /// starting flags - and no estimate step.
+    private func openResultForClipMark(_ mark: ClipMark) {
+        guard let preset = ClipMarkRules.preset(for: mark.kind) else { return }
+        isBall = preset.isBall
+        isStrikeLooking = preset.isStrikeLooking
+        isStrikeSwinging = preset.isStrikeSwinging
+        isError = preset.isError
+        selectedOutcome = preset.outcome
+        ui.clipStartsFoul = preset.isFoul
+        ui.clipStartsHit = preset.isHit
+        ui.clipStartsHitBatter = preset.isHitBatter
+        ui.clipReviewPitchPending = true
+        catcherEstimateDismissed = true
+        expandCalledPitchComposerToLarge()
+    }
+
     private func handleSetCalledPitch(_ newCall: PitchCall?) {
         calledPitch = newCall
         showConfirmSheet = (newCall != nil)
@@ -861,7 +880,10 @@ struct PitchTrackerView: View {
 
         // Track Game: the tap was where the pitch went - straight to the
         // result sheet, nothing announced (PitchEntryFlow).
-        if var newCall, PitchEntryFlow.stepAfterZoneTap(mode: currentTrackingMode) == .recordResult {
+        // A clip mark under review (ClipMarks.swift) records like Track
+        // Game in either mode: the tap is where it went, no code.
+        let reviewingMark = ClipMarkReviewCenter.shared.current.flatMap { $0.kind.isPitch ? $0 : nil }
+        if var newCall, PitchEntryFlow.stepAfterZoneTap(mode: currentTrackingMode) == .recordResult || reviewingMark != nil {
             // No chip (or a Catcher pick carried over) = Unknown, never a
             // hidden Catcher call.
             newCall = PitchCall(pitch: PitchEntryFlow.trackedPitch(chip: newCall.pitch),
@@ -881,6 +903,7 @@ struct PitchTrackerView: View {
             catcherEstimateDraftPitch = newCall.pitch
             catcherEstimateDraftLocation = nil
             catcherEstimateDismissed = false
+            if let mark = reviewingMark { openResultForClipMark(mark) }
             return
         }
 
@@ -2182,6 +2205,12 @@ struct PitchTrackerView: View {
         catcherEstimate = nil
         catcherEstimateDraftPitch = "Catcher"
         catcherEstimateDraftLocation = nil
+        // A clip mark's sheet closed: its starting selections go with it
+        // (an unsaved mark stays current for another tap).
+        ui.clipStartsFoul = false
+        ui.clipStartsHit = false
+        ui.clipStartsHitBatter = false
+        ui.clipReviewPitchPending = false
         // Track Game starts every pitch with no chip picked.
         selectedPitch = PitchEntryFlow.chipAfterSave(current: selectedPitch, mode: currentTrackingMode)
         clearDisplayCodeIfNeeded()
@@ -4410,6 +4439,13 @@ struct PitchTrackerView: View {
         applyStoredSelections(for: gameId)
         ensureAutoLiveSessionIfNeeded()
         openLineupSheetIfNewGame(gameId: gameId)
+        // A finalized game reopens on its final, so an older scoreboard (a
+        // local snapshot) can't overwrite it on the next change.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            if let final = games.first(where: { $0.id == gameId })?.finalScore {
+                applyFinalToScoreboard(gameId: gameId, us: final.ours, them: final.theirs)
+            }
+        }
     }
 
     /// A game created on this phone opens on its lineup sheet the first
@@ -4685,6 +4721,7 @@ struct PitchTrackerView: View {
             get: { us },
             set: { newValue in
                 us = newValue
+                finalFollowsScoreboard()
                 if activeLiveId != nil {
                     commitLiveProgressChange(field: "us", value: newValue)
                     return
@@ -4703,11 +4740,40 @@ struct PitchTrackerView: View {
         )
     }
 
+    /// After a game is finalized its scoreboard is the final (GameRecord
+    /// .swift, user, 2026-12-01): a score change here moves the final -
+    /// Home saves it, with the team's official score when this coach may.
+    private func finalFollowsScoreboard() {
+        guard !ui.applyingFinalToScoreboard, isGame, isOwnerForActiveGame, let gid = selectedGameId,
+              let index = games.firstIndex(where: { $0.id == gid }),
+              let final = GameRecordRules.finalFollowingScoreboard(finalized: games[index].finalizedAt != nil,
+                                                                   current: games[index].finalScore,
+                                                                   us: us, them: them) else { return }
+        // This game's own final, saved here so it never depends on Home
+        // being loaded; Home adds the team's official copy when it may.
+        games[index].finalUs = final.ours
+        games[index].finalThem = final.theirs
+        if !isDemoMode { authManager.saveGame(games[index]) { _ in } }
+        NotificationCenter.default.post(name: .finalizedScoreChanged, object: nil,
+                                        userInfo: ["gameId": gid, "us": us, "them": them])
+    }
+
+    /// Home set this game's final (or it was reopened): the scoreboard
+    /// shows it, through the normal score path (live room included).
+    private func applyFinalToScoreboard(gameId: String, us finalUs: Int, them finalThem: Int) {
+        guard gameId == selectedGameId, isOwnerForActiveGame else { return }
+        ui.applyingFinalToScoreboard = true
+        defer { ui.applyingFinalToScoreboard = false }
+        if us != finalUs { usBinding.wrappedValue = finalUs }
+        if them != finalThem { themBinding.wrappedValue = finalThem }
+    }
+
     private var themBinding: Binding<Int> {
         intBinding(
             get: { them },
             set: { newValue in
                 them = newValue
+                finalFollowsScoreboard()
                 if activeLiveId != nil {
                     commitLiveProgressChange(field: "them", value: newValue)
                     return
@@ -6624,6 +6690,19 @@ struct PitchTrackerView: View {
                 ui.showCallSheet = true
             } label: {
                 Label("Open Call Sheet", systemImage: "rectangle.grid.3x2")
+            }
+
+            // The final score (GameRecord.swift): Home's sheet, which also
+            // puts it on the team's schedule when this coach schedules for it.
+            if isGame, isOwnerForActiveGame, let gid = selectedGameId {
+                Button {
+                    selectHomeArea(.home)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        NotificationCenter.default.post(name: .finalScoreRequested, object: nil, userInfo: ["gameId": gid])
+                    }
+                } label: {
+                    Label("Final Score…", systemImage: "flag.checkered")
+                }
             }
 
             Button {
@@ -9269,6 +9348,11 @@ struct PitchTrackerView: View {
         // Practice pitches are saved only by savePracticePitch, into the
         // session (PracticeStore) - never a game or users/{uid}/pitchEvents.
         guard practiceSession == nil else { return }
+        // A clip mark's pitch saved: on to the next mark.
+        if ui.clipReviewPitchPending {
+            ui.clipReviewPitchPending = false
+            ClipMarkReviewCenter.shared.done()
+        }
         var eventToPersist = event
         let resolvedEventId = {
             let raw = eventToPersist.id?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -9976,6 +10060,14 @@ struct PitchTrackerView: View {
                 .overlay(alignment: .bottom) {
                     HalfInningPromptCard(ui: ui)
                         .padding(.bottom, 96)
+                }
+                // Clip review (ClipMarks.swift): one mark at a time.
+                .overlay(alignment: .bottom) {
+                    ClipMarkReviewPanel(center: ClipMarkReviewCenter.shared) { toUs in
+                        if toUs { usBinding.wrappedValue = us + 1 } else { themBinding.wrappedValue = them + 1 }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 96)
                 }
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -10842,6 +10934,15 @@ struct PitchTrackerView: View {
         jerseyCells = [JerseyCell(id: batterId, jerseyNumber: "1")]
         selectedBatterId = batterId
         selectedBatterJersey = "1"
+        // `-UITestClipMarks`: a clip's marks waiting for review (no camera
+        // in the simulator) - a Ball, a Swinging Strike and a run for Us.
+        if ProcessInfo.processInfo.arguments.contains("-UITestClipMarks") {
+            ClipMarkReviewCenter.shared.begin(momentId: "ui-clip", marks: [
+                ClipMark(kind: .ball, seconds: 3),
+                ClipMark(kind: .swingingStrike, seconds: 8),
+                ClipMark(kind: .runUs, seconds: 10)
+            ], videoURL: nil)
+        }
         // `-UITestBench`: Hawks batting with #21 and #22 in the game and #23
         // and #24 on the bench, so UI tests can use the lineup sheet's
         // Select mode. In memory; rosters are never reloaded under it.
@@ -10861,6 +10962,18 @@ struct PitchTrackerView: View {
                 let cell = JerseyCell(jerseyNumber: jersey)
                 jerseyCells.append(cell)
                 hitterIdByJerseyCellId[cell.id] = "demo-h-\(jersey)"
+            }
+            // A Lightning (home, in the field) player in the game too, so
+            // only-the-batting-team lists can be checked.
+            homeRoster = [TeamPlayer(id: "demo-tp-5", name: "Light 5", jerseyNumber: "5", pitcherId: nil, playerId: nil,
+                                     hitterId: "demo-h-5", positions: nil, createdByUid: Self.demoUserId, createdAt: Date())]
+            ui.loadedRosterTeamIds.insert("demo-home")
+            let five = JerseyCell(jerseyNumber: "5")
+            jerseyCells.append(five)
+            hitterIdByJerseyCellId[five.id] = "demo-h-5"
+            if ProcessInfo.processInfo.arguments.contains("-UITestNoBatter") {
+                selectedBatterId = nil
+                selectedBatterJersey = nil
             }
         }
         startupPhase = .ready
@@ -11078,7 +11191,10 @@ struct PitchTrackerView: View {
             onCountChanged: { newBalls, newStrikes in
                 syncCountFromComposer(balls: newBalls, strikes: newStrikes)
             },
-            lineupBatters: jerseyCells,
+            // Only the team at bat (2026-12-01): the "No batter selected"
+            // prompt's jersey scroll listed both teams' players. Same
+            // side-scoped list as the At Bat scroll (SideScope).
+            lineupBatters: visibleJerseyCells,
             selectedPitcherId: effectivePitcherIdForSave,
             saveAction: { event in
                 persistPitchEvent(event)
@@ -11088,7 +11204,10 @@ struct PitchTrackerView: View {
             onMissingLocation: {
                 calledPitchComposerDetent = .fraction(0.28)
             },
-            defense: currentDefense
+            defense: currentDefense,
+            startsWithFoul: ui.clipStartsFoul,
+            startsWithHit: ui.clipStartsHit,
+            startsWithHitBatter: ui.clipStartsHitBatter
         )
     }
 
@@ -12627,6 +12746,11 @@ struct PitchTrackerView: View {
                 if newUid != nil {
                     handleInitialAppear()
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .finalScoreApplied)) { note in
+                guard let gid = note.userInfo?["gameId"] as? String,
+                      let finalUs = note.userInfo?["us"] as? Int, let finalThem = note.userInfo?["them"] as? Int else { return }
+                applyFinalToScoreboard(gameId: gid, us: finalUs, them: finalThem)
             }
             .onReceive(NotificationCenter.default.publisher(for: .pitcherSharedUpdated)) { _ in
                 authManager.loadPitchers { loaded in

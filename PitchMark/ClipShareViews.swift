@@ -22,6 +22,7 @@ import SwiftUI
 import MessageUI
 import Combine
 import FirebaseAuth
+import FirebaseFirestore
 
 /// What the tracker hands the clip bar.
 struct GameClipContext {
@@ -49,6 +50,12 @@ struct GameClipBarModifier: ViewModifier {
     @ObservedObject private var flags = AppFeatureFlagStore.shared
 
     @StateObject private var ui = GameClipUI()
+    /// Tap marks while recording (ClipMarks.swift, 2026-12-01).
+    @StateObject private var markRecorder = ClipMarkRecorder()
+    /// "Add Game Info?" after a clip saves (as the Moments camera asks),
+    /// then the marks' review.
+    @State private var captionPrompt: ClipCaptionPrompt? = nil
+    @State private var isApplyingCaption = false
     @State private var lastHalf: HalfInningKey?
     @State private var saveError: String?
 
@@ -72,13 +79,51 @@ struct GameClipBarModifier: ViewModifier {
                 }
                 lastHalf = half
             }
+            .onChange(of: ui.showCamera) { _, showing in
+                // The live count starts where the batter is now.
+                guard showing else { return }
+                markRecorder.reset()
+                let context = snapshot()
+                markRecorder.setBaseCount(AtBatCount(balls: context?.balls ?? 0, strikes: context?.strikes ?? 0))
+            }
             .appSheet(isPresented: $ui.showCamera, chrome: .none) {
-                MomentCameraPicker(gameClipMode: true) { url, duration, _ in
+                MomentCameraPicker(gameClipMode: true,
+                                   markRecorder: clip.gameId == nil ? nil : markRecorder) { url, duration, _ in
                     ui.showCamera = false
+                    let marks = markRecorder.marks
+                    markRecorder.reset()
                     guard let url else { return }
-                    saveClip(url: url, duration: duration)
+                    saveClip(url: url, duration: duration, marks: marks)
                 }
                 .ignoresSafeArea()
+            }
+            .appSheet(item: $captionPrompt, chrome: .none) { prompt in
+                GameCaptionSheet(
+                    context: prompt.context,
+                    initialOptions: nil,
+                    momentCount: 1,
+                    onApply: { options, links in
+                        captionPrompt = nil
+                        linkPlayers(links, to: prompt.momentId)
+                        isApplyingCaption = true
+                        GameCaptionApplier.apply(momentId: prompt.momentId, context: prompt.context, options: options,
+                                                 authManager: authManager) { _ in
+                            Task { @MainActor in
+                                isApplyingCaption = false
+                                beginReview(prompt)
+                            }
+                        }
+                    },
+                    onSkip: { links in
+                        captionPrompt = nil
+                        linkPlayers(links, to: prompt.momentId)
+                        beginReview(prompt)
+                    }
+                )
+                .interactiveDismissDisabled()
+            }
+            .overlay {
+                if isApplyingCaption { GameCaptionWorkingOverlay(text: "Adding game info…") }
             }
             .appSheet(isPresented: $ui.showRecipients, chrome: .handle) {
                 QuickSendListSheet(store: store)
@@ -97,9 +142,23 @@ struct GameClipBarModifier: ViewModifier {
             )
     }
 
+    /// The marks' review (ClipMarks.swift), once the game info is settled.
+    private func beginReview(_ prompt: ClipCaptionPrompt) {
+        guard !prompt.marks.isEmpty else { return }
+        ClipMarkReviewCenter.shared.begin(momentId: prompt.momentId, marks: prompt.marks, videoURL: prompt.videoURL)
+    }
+
+    /// The players switched on in "Add Game Info?" (as Moments does).
+    private func linkPlayers(_ tags: [MomentPlayerTag], to momentId: String) {
+        guard !tags.isEmpty else { return }
+        let encoded = tags.compactMap { try? Firestore.Encoder().encode($0) }
+        authManager.updateMomentFields(momentId: momentId, fields: ["playerTags": encoded]) { _ in }
+        PlayerMomentsIndex.shared.refresh(authManager, force: true)
+    }
+
     /// Saves the take as a Moment with the game on it, then queues it for
     /// whoever is picked.
-    private func saveClip(url: URL, duration: Double?) {
+    private func saveClip(url: URL, duration: Double?, marks: [ClipMark] = []) {
         guard let gameId = clip.gameId else { return }
         let context = snapshot()
         let pitchId = latestPitchEventId()
@@ -107,14 +166,26 @@ struct GameClipBarModifier: ViewModifier {
         let batter = context?.batterName ?? clip.batterName
         var moment = Moment(createdAt: Date(), durationSeconds: duration, photoCount: 0)
         moment.gameContext = context
+        // The plays tapped while filming: the clip's chapters, then
+        // reviewed on the game screen (ClipMarks.swift).
+        moment.clipMarks = marks.isEmpty ? nil : marks
         authManager.saveMoment(moment) { result in
             switch result {
             case .success(let saved):
                 guard let id = saved.id else { return }
-                _ = saveLocalMomentVideo(from: url, momentId: id, autoBackupToPhotos: true)
+                let savedVideo = saveLocalMomentVideo(from: url, momentId: id, autoBackupToPhotos: true)
                 Task { @MainActor in
+                    let video = savedVideo ? localMomentVideoURL(for: id) : nil
+                    if let context {
+                        // "Add Game Info?" first, like any Moment captured in
+                        // a game; the marks' review follows it.
+                        let prompt = ClipCaptionPrompt(momentId: id, context: context, marks: marks, videoURL: video)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { captionPrompt = prompt }
+                    } else if !marks.isEmpty {
+                        ClipMarkReviewCenter.shared.begin(momentId: id, marks: marks, videoURL: video)
+                    }
                     store.enqueue(momentId: id, gameId: gameId, half: half, batterName: batter,
-                                  pitchEventId: pitchId)
+                                  pitchEventId: pitchId, plays: marks.map(\.kind))
                     PlayerMomentsIndex.shared.refresh(authManager, force: true)
                 }
             case .failure(let error):
@@ -124,6 +195,15 @@ struct GameClipBarModifier: ViewModifier {
             }
         }
     }
+}
+
+/// A saved game clip waiting on "Add Game Info?", then its marks' review.
+struct ClipCaptionPrompt: Identifiable {
+    var id: String { momentId }
+    let momentId: String
+    let context: MomentGameContext
+    let marks: [ClipMark]
+    let videoURL: URL?
 }
 
 /// What the clip bar's buttons open. Shared by the tab bar accessory and
@@ -384,6 +464,12 @@ struct ClipSendSheet: View {
                                             .tint(Color.pitchMarkActiveGray)
                                             .accessibilityIdentifier("clipSend.sendNow")
                                     }
+                                }
+                                // The plays tapped while filming (2026-12-01).
+                                if let plays = clip.playsLabel {
+                                    Label(plays, systemImage: "hand.tap")
+                                        .font(.footnote.weight(.semibold))
+                                        .accessibilityIdentifier("clipSend.plays")
                                 }
                                 Text(status(of: clip)).font(.footnote).foregroundStyle(.secondary)
                             }

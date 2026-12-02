@@ -154,6 +154,15 @@ struct Game: Identifiable, Codable {
     /// every game before this and on games started from older builds.
     /// Drives Home's Last / Live timer (LastLive.swift).
     var startedAt: Date? = nil
+    /// The final score this user entered (2026-12-01, GameRecord.swift):
+    /// set by "Final Score", editable later, never locks the game. Kept
+    /// apart from the live `us`/`them` so later tracking can't change it.
+    var finalUs: Int? = nil
+    var finalThem: Int? = nil
+    var finalizedAt: Date? = nil
+    /// A Friendly's answer to "count it in the team record?" (nil = not
+    /// asked; Games always count, Scrimmages never).
+    var countsInRecord: Bool? = nil
 
     // Shared “pending pitch” state (owner sets; joiner reads; joiner can clear)
     var pending: PendingPitch? = nil

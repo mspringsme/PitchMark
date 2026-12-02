@@ -105,12 +105,35 @@ enum HomeGameList {
         return (upcoming, past)
     }
 
-    /// Whether a tap opens the game's card instead of the tracker: every
-    /// scheduled game, and a tracked game that hasn't started yet.
-    static func opensCard(_ item: Item, now: Date) -> Bool {
+    /// Whether a tap opens a card instead of the tracker: every scheduled
+    /// game and event, a tracked game that hasn't started yet, and a
+    /// finished one - finalized, or from before today (its summary,
+    /// 2026-12-01). Today's unfinished game still opens the tracker.
+    static func opensCard(_ item: Item, now: Date, calendar: Calendar = .current) -> Bool {
         switch item {
         case .scheduled, .event: return true
-        case .tracked(let game, _): return game.date > now
+        case .tracked(let game, _):
+            return game.date > now || opensSummary(item, now: now, calendar: calendar)
+        }
+    }
+
+    /// Whether a tap opens the past game's summary (PastGameCard).
+    static func opensSummary(_ item: Item, now: Date, calendar: Calendar = .current) -> Bool {
+        switch item {
+        case .event: return false
+        case .scheduled(let entry): return entry.time < now || entry.officialFinal != nil
+        case .tracked(let game, _):
+            return game.finalScore != nil || game.date < calendar.startOfDay(for: now)
+        }
+    }
+
+    /// The final a row shows (GameRecord.swift): your own, else the team's
+    /// official one.
+    static func shownFinal(_ item: Item) -> FinalScore? {
+        switch item {
+        case .tracked(let game, let entry): return GameRecordRules.shown(own: game.finalScore, official: entry?.officialFinal)
+        case .scheduled(let entry): return entry.officialFinal
+        case .event: return nil
         }
     }
 }

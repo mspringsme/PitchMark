@@ -62,6 +62,9 @@ struct MomentCameraPicker: UIViewControllerRepresentable {
     /// own at `CaptureLimits.maxClipSeconds`, and a Discard & Restart
     /// button throws the take away and starts again at once.
     var gameClipMode: Bool = false
+    /// Tap marks while recording (ClipMarks.swift, 2026-12-01): when set,
+    /// a strip of mark buttons sits above Record. Nil = none.
+    var markRecorder: ClipMarkRecorder? = nil
     /// The temp video file URL, its duration (seconds), and any stills
     /// captured during the session (JPEG data, in capture order) - or
     /// nil/nil/[] if the user cancelled without finishing a recording.
@@ -70,6 +73,7 @@ struct MomentCameraPicker: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> MomentCaptureViewController {
         let controller = MomentCaptureViewController()
         controller.gameClipMode = gameClipMode
+        controller.markRecorder = markRecorder
         controller.onComplete = onComplete
         return controller
     }
@@ -137,6 +141,8 @@ final class MomentCaptureViewController: UIViewController, AVCaptureFileOutputRe
     var onComplete: ((URL?, Double?, [Data]) -> Void)?
     /// See `MomentCameraPicker.gameClipMode`.
     var gameClipMode = false
+    /// See `MomentCameraPicker.markRecorder`.
+    var markRecorder: ClipMarkRecorder?
 
     private let session = AVCaptureMultiCamSession()
     /// All AVCaptureSession configuration (adding inputs/outputs/
@@ -247,6 +253,7 @@ final class MomentCaptureViewController: UIViewController, AVCaptureFileOutputRe
         view.backgroundColor = .black
         configurePreviewLayers()
         configureControls()
+        configureMarkStrip()
         configureGestures()
         sessionQueue.async { [weak self] in
             self?.configureSession()
@@ -897,6 +904,24 @@ final class MomentCaptureViewController: UIViewController, AVCaptureFileOutputRe
         button.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
     }
 
+    /// The tap-mark buttons (ClipMarks.swift), above the zoom controls.
+    private func configureMarkStrip() {
+        guard let markRecorder else { return }
+        let host = UIHostingController(rootView: ClipMarkStrip(recorder: markRecorder))
+        host.view.backgroundColor = .clear
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        addChild(host)
+        view.addSubview(host.view)
+        NSLayoutConstraint.activate([
+            host.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8),
+            host.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8),
+            // Above the zoom slider and 1x / 2x, which sit just above
+            // Record - pinned to Record, the strip covered them.
+            host.view.bottomAnchor.constraint(equalTo: zoomSlider.topAnchor, constant: -12)
+        ])
+        host.didMove(toParent: self)
+    }
+
     private func configureGestures() {
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
         view.addGestureRecognizer(pinch)
@@ -911,6 +936,7 @@ final class MomentCaptureViewController: UIViewController, AVCaptureFileOutputRe
         guard isCaptureReady else { return }
         if isRecording {
             pendingStopReason = .finish
+            markRecorder?.stop()
             backMovieOutput.stopRecording()
             if isMultiCamActive { frontMovieOutput.stopRecording() }
         } else {
@@ -931,6 +957,7 @@ final class MomentCaptureViewController: UIViewController, AVCaptureFileOutputRe
             }
 
             isRecording = true
+            markRecorder?.start()
             recordButton.layer.cornerRadius = 12
             restartButton.isHidden = !gameClipMode
             startRecordingTimer()
@@ -943,6 +970,8 @@ final class MomentCaptureViewController: UIViewController, AVCaptureFileOutputRe
     @objc private func restartTapped() {
         guard isRecording, pendingStopReason == nil else { return }
         pendingStopReason = .restart
+        // The take is thrown away - and its marks with it.
+        markRecorder?.reset()
         restartButton.isHidden = true
         backMovieOutput.stopRecording()
         if isMultiCamActive { frontMovieOutput.stopRecording() }
@@ -1055,6 +1084,7 @@ final class MomentCaptureViewController: UIViewController, AVCaptureFileOutputRe
     }
 
     @objc private func closeTapped() {
+        markRecorder?.reset()
         if isRecording {
             pendingStopReason = .cancel
             backMovieOutput.stopRecording()

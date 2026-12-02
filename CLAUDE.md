@@ -1692,3 +1692,74 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
   Any `-UITest` launch clears a leaked "ui-..." open-game id
   (PitchMarkApp.init) - a seed game opened by one test made the next see
   "A Game Is Open".
+
+## Final scores and the team record (2026-12-01)
+
+- **Any game can be finalized quickly, editable later, never locked**
+  (user's calls; many parents only score their own kid). Rules:
+  `GameRecordRules` (GameRecord.swift); views GameRecordViews.swift
+  (`FinalScoreSheet`, `PastGameCard`, `GameRowScore`, `FinalScoreFields`).
+- **Two scores, kept apart:** a tracked game's own final
+  (`Game.finalUs/finalThem/finalizedAt`, never the live `us`/`them`) and
+  the team's official one on its schedule entry
+  (`TeamScheduledGame` / `TourneyGame` `ourScore/theirScore/finalizedAt`).
+  Finalizing a tracked game from the schedule also writes the official
+  score only when this person may (`TourneyStore.canFinalize`: the
+  coach / Schedulers; never a shared tourney) - a Family's final stays
+  theirs. Home rows show own, else official (`HomeGameList.shownFinal`);
+  the team page and record use only official. No rules change.
+- **Record:** Games and tourney games count, Scrimmages never, a
+  Friendly only if the finalizer said yes (`countsInRecord`, asked in
+  the sheet). Canceled / no-final games are out. Season + "After: 4-1"
+  per game (`TeamSchedule.record`), on the team page header and rows.
+- **Ways in:** "Add final" on past rows (Home; team page for coach /
+  Schedulers, whose score badge then edits); the past-game summary card
+  (Home rows from before today or finalized, and the LAST tile, via
+  `lastSummaryItem` - today's unfinished game still opens the tracker);
+  the tracker's Key menu "Final Score…" (owner) posts
+  `.finalScoreRequested` and Home opens the same sheet; the schedule's
+  game editors have a Final score section. A finalized game is never
+  LIVE; LAST shows its final.
+- **Keeping them in step (device report, 2026-12-01):** after a game is
+  finalized its tracker scoreboard IS the final - a score change there
+  (`finalFollowsScoreboard`, owner only) saves the game's own final and
+  posts `.finalizedScoreChanged`, and Home adds the official copy. Any
+  final Home sets posts `.finalScoreApplied` and the open tracker's
+  scoreboard follows (`applyFinalToScoreboard`, guarded by
+  `ui.applyingFinalToScoreboard` so the half-set us/them isn't read as a
+  new final); a finalized game reopens on its final. An official score
+  changed on the team page / an editor reaches the coach's / Scheduler's
+  own linked game (`ownFinalsFollowOfficial`, watching
+  `officialFinalsSignature`) - never a Family's.
+- UI tests: `-UITestTeamPage -UITestFinalScores` seeds a 5-2 win, a lost
+  Scrimmage and a past game with no final.
+
+## Clip tap marks (2026-12-01)
+
+- **Score while filming, review after** (user's calls; ClipMarks.swift
+  rules, ClipMarkViews.swift views). The game Clip camera
+  (`MomentCameraPicker(markRecorder:)`, only with a game open) shows a
+  strip above Record: Ball, Called K, Swing K, Foul, Hit, Out, HBP,
+  Error, +1 Us, +1 Them, Undo, and a live count from the batter's count
+  at the start (`ClipMarkRules.count`). Marks count only while recording;
+  Discard & Restart / Cancel clear them. Nothing is saved while filming.
+- The marks ride the Moment (`Moment.clipMarks`, chapters) and
+  `ClipMarkReviewCenter.shared` walks them on the game screen
+  (`ClipMarkReviewPanel`, a bottom overlay like the half-inning card):
+  every mark is reviewed before anything saves. A pitch mark: one zone
+  tap opens the result sheet straight away in either mode
+  (`openResultForClipMark` - no code, no estimate) with the mark's result
+  on (Ball / Looking / Swinging / Out / Error through the sheet's
+  bindings; Foul / Hit / HBP through `startsWithFoul/Hit/HitBatter`).
+  Save goes through `persistPitchEvent`, which moves the review on
+  (`ui.clipReviewPitchPending`), so count, next batter, stats and feeds
+  are the normal path. A run mark adds through `usBinding`/`themBinding`
+  - never a pitch.
+- The strip is camera-only, so it's checked on a phone; UI tests seed
+  marks with `-UITestClipMarks`.
+- **After a game clip saves, "Add Game Info?" comes first** (the Moments
+  camera's `GameCaptionSheet`: caption + linked players, applied with
+  `GameCaptionApplier`), then the marks' review (`ClipCaptionPrompt`,
+  `beginReview`). The marks ride the queued clip (`QueuedClip.plays`,
+  optional) - Send Clips shows them under each clip and the message
+  says them ("Inning 3 · #12 Juju (Hit · +1 Us)").

@@ -39,6 +39,17 @@ final class TrackerUIState: ObservableObject {
     /// Deliberately NOT @Published - it is plumbing, not view state, and
     /// publishing it would invalidate the whole tracker on every check.
     var pendingPrimarySessionChecks: [(Bool) -> Void] = []
+    /// Clip review (ClipMarks.swift, 2026-12-01): what the result sheet
+    /// starts with for the mark being reviewed (Ball / strikes / Out /
+    /// Error ride the sheet's own bindings), and whether the sheet holds a
+    /// reviewed mark - its save moves the review on.
+    @Published var clipStartsFoul = false
+    @Published var clipStartsHit = false
+    @Published var clipStartsHitBatter = false
+    var clipReviewPitchPending = false
+    /// True while a final is being put on the scoreboard (us, then them) -
+    /// the half-set score in between must not be read as a new final.
+    var applyingFinalToScoreboard = false
 
     @Published var didAutoDismissCodeSheetForLiveId: String? = nil
     @Published var uiConnected: Bool = false

@@ -35,6 +35,8 @@ struct TeamPageView: View {
     @State private var editingEvent: TeamEvent? = nil
     @State private var isNewEvent = false
     @State private var viewingEvent: TeamEvent? = nil
+    /// Final scores (GameRecord.swift): the coach / Schedulers' Add final.
+    @State private var finalRequest: FinalScoreRequest? = nil
     @State private var showLeave = false
     @StateObject private var extras = RosterExtrasPresentation()
     @Environment(\.dismiss) private var dismiss
@@ -43,8 +45,9 @@ struct TeamPageView: View {
     private var teamName: String { store.teamName(teamId) ?? team?.nameWithClass ?? "Team" }
 
     var body: some View {
-        let parts = TeamScheduleRows.split(entries: store.schedule(teamId: teamId),
-                                           events: store.events(teamId: teamId), now: Date())
+        let schedule = store.schedule(teamId: teamId)
+        let parts = TeamScheduleRows.split(entries: schedule, events: store.events(teamId: teamId), now: Date())
+        let record = TeamSchedule.record(schedule)
         List {
             Section {
                 if canEdit {
@@ -68,9 +71,18 @@ struct TeamPageView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
-                ForEach(parts.upcoming) { row in scheduleRow(row) }
+                ForEach(parts.upcoming) { row in scheduleRow(row, recordAfter: record.after) }
             } header: {
-                Text("Team Schedule")
+                HStack {
+                    Text("Team Schedule")
+                    Spacer()
+                    if record.season.gamesPlayed > 0 {
+                        Text("Record \(record.season.label)")
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(.primary)
+                            .accessibilityIdentifier("teamSchedule.record")
+                    }
+                }
             } footer: {
                 Text(canEdit
                      ? "Games, practices and your team's tourneys. Everyone on the team sees changes on their own."
@@ -79,7 +91,7 @@ struct TeamPageView: View {
             if !parts.past.isEmpty {
                 Section {
                     DisclosureGroup("Past (\(parts.past.count))", isExpanded: $showPast) {
-                        ForEach(parts.past) { row in scheduleRow(row) }
+                        ForEach(parts.past) { row in scheduleRow(row, recordAfter: record.after) }
                     }
                 }
             }
@@ -116,6 +128,11 @@ struct TeamPageView: View {
         .appSheet(item: $viewingEvent) { event in
             TeamEventCard(event: event, teamName: teamName)
         }
+        .modifier(FinalScoreSheets(request: $finalRequest) { answer, request in
+            if let entry = request.officialEntry {
+                store.setOfficialFinal(answer?.final, countsInRecord: answer?.countsInRecord, on: entry)
+            }
+        })
         .modifier(OptionalRosterExtras(enabled: showsTeamExtras, presentation: extras, team: team, players: players))
         .appConfirmationDialog(
             isPresented: $showLeave,
@@ -136,10 +153,11 @@ struct TeamPageView: View {
     }
 
     @ViewBuilder
-    private func scheduleRow(_ row: TeamScheduleRows.Row) -> some View {
+    private func scheduleRow(_ row: TeamScheduleRows.Row, recordAfter: [String: TeamRecord]) -> some View {
         switch row {
         case .game(let entry):
-            TeamScheduleRow(entry: entry) { open(entry) }
+            TeamScheduleRow(entry: entry, recordAfter: recordAfter[entry.id],
+                            onFinal: finalAction(entry)) { open(entry) }
         case .event(let event):
             TeamEventRow(event: event) {
                 if canEdit {
@@ -149,6 +167,20 @@ struct TeamPageView: View {
                     viewingEvent = event
                 }
             }
+        }
+    }
+
+    /// The coach / Schedulers' final score for a played game (not a
+    /// Family's - they see the official score only).
+    private func finalAction(_ entry: TeamSchedule.Entry) -> (() -> Void)? {
+        guard !entry.canceled, entry.time < Date(), store.canFinalize(entry) else { return nil }
+        return {
+            finalRequest = FinalScoreRequest(
+                title: entry.title, usLabel: teamName, themLabel: LastLiveCard.opponentName(entry.opponent),
+                kind: entry.game.kind, start: entry.officialFinal,
+                countsInRecord: store.teamGames.first { $0.id == entry.id }?.countsInRecord,
+                footnote: "On \(teamName)'s schedule, so families see it.",
+                hadFinal: entry.officialFinal != nil, gameId: nil, officialEntry: entry)
         }
     }
 
@@ -204,9 +236,13 @@ private struct OptionalRosterExtras: ViewModifier {
 /// One game on the Team Schedule.
 struct TeamScheduleRow: View {
     let entry: TeamSchedule.Entry
+    /// The team's record right after this game (GameRecord.swift).
+    var recordAfter: TeamRecord? = nil
+    /// The coach / Schedulers' Final Score; nil = view only.
+    var onFinal: (() -> Void)? = nil
     let onTap: () -> Void
 
-    var body: some View {
+    private var rowButton: some View {
         Button(action: onTap) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -233,18 +269,37 @@ struct TeamScheduleRow: View {
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(.red)
                         }
+                        // The record right after this game (2026-12-01).
+                        if let recordAfter {
+                            Text("After: \(recordAfter.label)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("teamSchedule.recordAfter")
+                        }
                     }
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                if entry.officialFinal == nil {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("teamSchedule.row.\(entry.title)")
+    }
+
+    var body: some View {
+        // The score (or the coach's Add final) beside the row, not inside
+        // its button, so each takes its own tap.
+        HStack(spacing: 8) {
+            rowButton
+            GameRowScore(final: entry.officialFinal, onAddFinal: onFinal)
+                .buttonStyle(.borderless)
+        }
     }
 }
 
@@ -295,6 +350,10 @@ struct TeamScheduledGameEditor: View {
                 Section("Notes") {
                     TextField("Uniform, what to bring, anything else", text: $game.notes, axis: .vertical)
                         .lineLimit(2...6)
+                }
+                if !isNew {
+                    FinalScoreFields(ours: $game.ourScore, theirs: $game.theirScore, finalizedAt: $game.finalizedAt,
+                                     kind: game.kind, countsInRecord: $game.countsInRecord)
                 }
                 Section {
                     Toggle("Canceled", isOn: $game.canceled)

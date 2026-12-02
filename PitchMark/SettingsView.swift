@@ -634,6 +634,10 @@ struct SettingsView: View {
     @StateObject private var homeSchedule = TourneyStore()
     /// A practice / event being added or edited from Home (TeamEvent.swift).
     @State private var editingHomeEvent: TeamEvent? = nil
+    /// The Final Score sheet's setup (GameRecord.swift).
+    @State private var finalScoreRequest: FinalScoreRequest? = nil
+    /// The LAST tile's summary card.
+    @State private var lastSummaryItem: HomeGameList.Item? = nil
     @State private var isNewHomeEvent = false
     @ObservedObject private var teamSides = TeamSidesStore.shared
     /// Whether the games list has come in (Home's Last / Live tile).
@@ -1033,7 +1037,9 @@ struct SettingsView: View {
                 isLive: false,
                 menuGame: game,
                 detail: item.detail,
-                canceled: item.canceled
+                canceled: item.canceled,
+                final: HomeGameList.shownFinal(item),
+                onAddFinal: addFinalAction(item)
             ) {
                 if HomeGameList.opensCard(item, now: Date()) {
                     upcomingItem = item
@@ -1050,7 +1056,9 @@ struct SettingsView: View {
                 dateText: Self.quickLaunchDateFormatter.string(from: entry.time),
                 isLive: false,
                 detail: item.detail,
-                canceled: item.canceled
+                canceled: item.canceled,
+                final: HomeGameList.shownFinal(item),
+                onAddFinal: addFinalAction(item)
             ) {
                 upcomingItem = item
             }
@@ -1068,6 +1076,105 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: Final scores (2026-12-01, GameRecord.swift)
+
+    /// "Add final" on a past row with no final, when this person can enter
+    /// one: always on their own tracked game; on a schedule entry only for
+    /// the coach / Schedulers.
+    private func addFinalAction(_ item: HomeGameList.Item) -> (() -> Void)? {
+        guard HomeGameList.shownFinal(item) == nil, !item.canceled,
+              HomeGameList.opensSummary(item, now: Date()), finalScoreTarget(for: item) != nil else { return nil }
+        return { finalScoreRequest = finalScoreTarget(for: item) }
+    }
+
+    private func entryForGame(_ game: Game) -> TeamSchedule.Entry? {
+        game.scheduledGameId.flatMap { id in homeSchedule.allScheduled.first { $0.id == id } }
+    }
+
+    /// The Final Score sheet's setup for a game, or nil when this person
+    /// can't enter one (a Family on a team game they didn't track).
+    private func finalScoreTarget(for item: HomeGameList.Item) -> FinalScoreRequest? {
+        switch item {
+        case .tracked(let game, let entry):
+            let linked = entry ?? entryForGame(game)
+            let official = linked.map { homeSchedule.canFinalize($0) } ?? false
+            let teamName = game.teamId.flatMap { id in myTeams.first { $0.team.id == id }?.team.name }
+            let footnote: String? = {
+                guard let linked else { return nil }
+                return GameRecordRules.writesOfficial(scheduledGameId: linked.id, canEditTeam: official)
+                    ? "Also goes on \(teamName ?? "the team")'s schedule, so families see it."
+                    : "Saved for you. The team's official score comes from its coach."
+            }()
+            return FinalScoreRequest(title: matchupTitle(for: game), usLabel: teamName ?? "Us",
+                                     themLabel: LastLiveCard.opponentName(game.opponent), kind: game.kind,
+                                     start: game.finalScore ?? FinalScore(ours: game.us, theirs: game.them),
+                                     countsInRecord: game.countsInRecord, footnote: footnote,
+                                     hadFinal: game.finalScore != nil, gameId: game.id,
+                                     officialEntry: official ? linked : nil)
+        case .scheduled(let entry):
+            guard homeSchedule.canFinalize(entry) else { return nil }
+            let teamName = homeSchedule.teamName(entry.teamId) ?? "Us"
+            return FinalScoreRequest(title: entry.title, usLabel: teamName,
+                                     themLabel: LastLiveCard.opponentName(entry.opponent), kind: entry.game.kind,
+                                     start: entry.officialFinal,
+                                     countsInRecord: homeSchedule.teamGames.first { $0.id == entry.id }?.countsInRecord,
+                                     footnote: "On \(teamName)'s schedule, so families see it.",
+                                     hadFinal: entry.officialFinal != nil, gameId: nil, officialEntry: entry)
+        case .event:
+            return nil
+        }
+    }
+
+    /// Saves (nil = clears) a final: on this person's own game, and on the
+    /// team's schedule entry when they may write it. A Family's never
+    /// reaches the team.
+    private func saveFinal(_ answer: FinalScoreAnswer?, for request: FinalScoreRequest) {
+        if let gameId = request.gameId, let index = games.firstIndex(where: { $0.id == gameId }) {
+            var game = games[index]
+            game.finalUs = answer?.final.ours
+            game.finalThem = answer?.final.theirs
+            game.finalizedAt = answer == nil ? nil : (game.finalizedAt ?? Date())
+            if game.kind == .friendly { game.countsInRecord = answer?.countsInRecord }
+            games[index] = game
+            authManager.saveGame(game) { _ in }
+            // The open tracker's scoreboard shows the final.
+            if let final = answer?.final { postFinalApplied(gameId: gameId, final: final) }
+        }
+        if let entry = request.officialEntry {
+            homeSchedule.setOfficialFinal(answer?.final, countsInRecord: answer?.countsInRecord, on: entry)
+        }
+    }
+
+    private func postFinalApplied(gameId: String, final: FinalScore) {
+        NotificationCenter.default.post(name: .finalScoreApplied, object: nil,
+                                        userInfo: ["gameId": gameId, "us": final.ours, "them": final.theirs])
+    }
+
+    /// The team's official scores, as a value to watch.
+    private var officialFinalsSignature: [String] {
+        homeSchedule.allScheduled.map { "\($0.id)=\($0.officialFinal.map { "\($0.ours)-\($0.theirs)" } ?? "")" }
+    }
+
+    /// An official score changed (team page, a game editor): this coach's
+    /// own tracked game for that entry takes it (GameRecordRules
+    /// .ownFinalFollowingOfficial) - never a Family's.
+    private func ownFinalsFollowOfficial() {
+        for (index, game) in games.enumerated() {
+            guard let entryId = game.scheduledGameId,
+                  let entry = homeSchedule.allScheduled.first(where: { $0.id == entryId }),
+                  let final = GameRecordRules.ownFinalFollowingOfficial(own: game.finalScore, official: entry.officialFinal,
+                                                                        canEditOfficial: homeSchedule.canFinalize(entry)),
+                  let gameId = game.id else { continue }
+            var updated = game
+            updated.finalUs = final.ours
+            updated.finalThem = final.theirs
+            updated.finalizedAt = updated.finalizedAt ?? Date()
+            games[index] = updated
+            authManager.saveGame(updated) { _ in }
+            postFinalApplied(gameId: gameId, final: final)
+        }
+    }
+
     /// Home's + → Team Practice / Event: the editor, on a team this user
     /// schedules for.
     private func beginHomeEvent() {
@@ -1080,6 +1187,7 @@ struct SettingsView: View {
 
     /// An upcoming game's card: Start Tracking, Edit, its tournament.
     private func upcomingCard(for item: HomeGameList.Item) -> AnyView {
+        if HomeGameList.opensSummary(item, now: Date()) { return pastGameCard(for: item) }
         switch item {
         case .tracked(let game, let entry):
             return AnyView(UpcomingGameCard(
@@ -1115,6 +1223,38 @@ struct SettingsView: View {
                     }
                 } : nil
             ))
+        }
+    }
+
+    /// A past game's summary (PastGameCard): its final, the team's record
+    /// after it, details, and Final Score / Open Game.
+    private func pastGameCard(for item: HomeGameList.Item) -> AnyView {
+        let request = finalScoreTarget(for: item)
+        let onFinal: (() -> Void)? = request.map { r in { finalScoreRequest = r } }
+        switch item {
+        case .tracked(let game, let entry):
+            let linked = entry ?? entryForGame(game)
+            let record = linked.flatMap { e in TeamSchedule.record(homeSchedule.allScheduled.filter { $0.teamId == e.teamId }).after[e.id] }
+            return AnyView(PastGameCard(
+                title: matchupTitle(for: game), date: game.date, kindOrTourney: item.detail, canceled: item.canceled,
+                final: HomeGameList.shownFinal(item),
+                scoreboard: LastLiveCard.hasStarted(game) ? FinalScore(ours: game.us, theirs: game.them) : nil,
+                recordAfter: record,
+                teamName: linked.flatMap { homeSchedule.teamName($0.teamId) },
+                details: NewGamePlan.details(of: game), onFinalScore: onFinal,
+                onOpenGame: { launchGame(game) }
+            ))
+        case .scheduled(let entry):
+            let record = TeamSchedule.record(homeSchedule.allScheduled.filter { $0.teamId == entry.teamId }).after[entry.id]
+            return AnyView(PastGameCard(
+                title: entry.title, date: entry.time, kindOrTourney: item.detail, canceled: entry.canceled,
+                final: entry.officialFinal, recordAfter: record, teamName: homeSchedule.teamName(entry.teamId),
+                details: NewGameDetails(arriveAt: entry.game.arriveAt, venue: entry.venue, field: entry.game.field,
+                                        notes: homeSchedule.teamGames.first { $0.id == entry.id }?.notes ?? ""),
+                onFinalScore: onFinal
+            ))
+        case .event:
+            return AnyView(EmptyView())
         }
     }
 
@@ -1304,6 +1444,8 @@ struct SettingsView: View {
         disconnectAction: (() -> Void)? = nil,
         detail: String? = nil,
         canceled: Bool = false,
+        final: FinalScore? = nil,
+        onAddFinal: (() -> Void)? = nil,
         action: @escaping () -> Void
     ) -> AnyView {
         AnyView(HStack(spacing: 6) {
@@ -1352,6 +1494,9 @@ struct SettingsView: View {
                     }
 
                     Spacer()
+
+                    // Past games' scores (2026-12-01, GameRecord.swift).
+                    GameRowScore(final: final, onAddFinal: onAddFinal)
 
                     if let menuGame, menuGame.isArchived {
                         Label("Archived", systemImage: "archivebox")
@@ -1736,7 +1881,10 @@ struct SettingsView: View {
         case .live(let live):
             if let game = games.first(where: { $0.id == live.gameId }) { launchGame(game) }
         case .last(let last):
-            if let game = games.first(where: { $0.id == last.gameId }) { launchGame(game) }
+            // Its summary (2026-12-01): final score, record, Open Game.
+            if let game = games.first(where: { $0.id == last.gameId }) {
+                lastSummaryItem = .tracked(game, entry: entryForGame(game))
+            }
         case .empty:
             openInlineNewGame()
         case .loading:
@@ -2711,6 +2859,10 @@ struct SettingsView: View {
             .appSheet(isPresented: $showLineupScan, onDismiss: { lineupScan = nil }) {
                 lineupScanSheetContent
             }
+            .modifier(FinalScoreSheets(request: $finalScoreRequest, summaryItem: $lastSummaryItem,
+                                       summary: { pastGameCard(for: $0) }) { answer, request in
+                saveFinal(answer, for: request)
+            })
             .modifier(HomeUpcomingSheets(
                 upcomingItem: $upcomingItem,
                 editingTeamGame: $editingTeamGame,
@@ -4315,6 +4467,22 @@ struct SettingsView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .gameOrSessionDeleted)) { _ in
                 refreshActiveGameId()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .finalizedScoreChanged)) { note in
+                // A finalized game's score changed in the tracker: it's the
+                // final now (and the team's, when this coach may).
+                guard let gid = note.userInfo?["gameId"] as? String,
+                      let us = note.userInfo?["us"] as? Int, let them = note.userInfo?["them"] as? Int,
+                      let game = games.first(where: { $0.id == gid }),
+                      let request = finalScoreTarget(for: .tracked(game, entry: entryForGame(game))) else { return }
+                saveFinal(FinalScoreAnswer(final: FinalScore(ours: us, theirs: them), countsInRecord: game.countsInRecord),
+                          for: request)
+            }
+            .onChange(of: officialFinalsSignature) { _, _ in ownFinalsFollowOfficial() }
+            .onReceive(NotificationCenter.default.publisher(for: .finalScoreRequested)) { note in
+                guard let gid = note.userInfo?["gameId"] as? String,
+                      let game = games.first(where: { $0.id == gid }) else { return }
+                finalScoreRequest = finalScoreTarget(for: .tracked(game, entry: entryForGame(game)))
             }
             .onReceive(NotificationCenter.default.publisher(for: .createCodeGridKeyRequested)) { note in
                 // Sent by the tracker when it is blurred for want of a

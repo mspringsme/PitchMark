@@ -101,6 +101,16 @@ struct QueuedClip: Codable, Identifiable, Equatable {
     var recipientIds: [String]
     var queuedAt: Date
     var sentAt: [String: Date] = [:]
+    /// The plays tapped while filming (ClipMarks.swift, 2026-12-01), in
+    /// order. Optional - clips queued before have none.
+    var plays: [ClipMarkKind]? = nil
+
+    /// "Ball · Swing K · Hit" (the first five, then "+2 more"), or nil.
+    var playsLabel: String? {
+        guard let plays, !plays.isEmpty else { return nil }
+        let shown = plays.prefix(5).map(\.buttonTitle).joined(separator: " · ")
+        return plays.count > 5 ? "\(shown) +\(plays.count - 5) more" : shown
+    }
 
     func isPending(for recipientId: String) -> Bool {
         recipientIds.contains(recipientId) && sentAt[recipientId] == nil
@@ -170,7 +180,9 @@ enum ClipSendQueue {
     /// The message's words: "Juju's game: Inning 3 · #12, Inning 5".
     static func messageBody(gameName: String?, clips: [QueuedClip]) -> String {
         let name = gameName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let labels = clips.map(\.label).joined(separator: ", ")
+        let labels = clips.map { clip in
+            clip.playsLabel.map { "\(clip.label) (\($0))" } ?? clip.label
+        }.joined(separator: ", ")
         if name.isEmpty { return labels }
         return labels.isEmpty ? name : "\(name): \(labels)"
     }
@@ -303,11 +315,12 @@ final class ClipShareStore: ObservableObject {
     /// A new clip, for whoever is picked right now. Nobody picked = Just
     /// me: nothing is queued.
     func enqueue(momentId: String, gameId: String, half: HalfInningKey, batterName: String?,
-                 pitchEventId: String?, now: Date = Date()) {
+                 pitchEventId: String?, plays: [ClipMarkKind] = [], now: Date = Date()) {
         let picked = recipients.map(\.id).filter { selectedIds.contains($0) }
         guard !picked.isEmpty, !queue.contains(where: { $0.id == momentId }) else { return }
         queue.append(QueuedClip(id: momentId, gameId: gameId, half: half, batterName: batterName,
-                                pitchEventId: pitchEventId, recipientIds: picked, queuedAt: now))
+                                pitchEventId: pitchEventId, recipientIds: picked, queuedAt: now,
+                                plays: plays.isEmpty ? nil : plays))
         saveQueue()
     }
 

@@ -1425,7 +1425,12 @@ struct TourneyGameEditorSheet: View {
                     TextField("Number or name", text: $game.field)
                         .accessibilityIdentifier("tourneyGame.field")
                 }
-                TextField("Result (e.g. W 7-3)", text: $game.result)
+                // The official final (2026-12-01, GameRecord.swift); the old
+                // free-text Result stays for anything typed there before.
+                FinalScoreFields(ours: $game.ourScore, theirs: $game.theirScore, finalizedAt: $game.finalizedAt)
+                if !game.result.trimmingCharacters(in: .whitespaces).isEmpty || game.finalizedAt == nil {
+                    TextField("Result note (e.g. W 7-3)", text: $game.result)
+                }
                 // Stays on the schedule marked Canceled - families see it
                 // (2026-11-22).
                 Toggle("Canceled", isOn: $game.canceled)
@@ -1500,7 +1505,12 @@ struct TourneyGameCardSheet: View {
                     if !game.fieldLabel.isEmpty { row("Field", game.fieldLabel) }
                     if !game.opponent.trimmingCharacters(in: .whitespaces).isEmpty { row("Opponent", game.opponent) }
                     row("Stage", game.stage.title)
-                    if !game.result.trimmingCharacters(in: .whitespaces).isEmpty { row("Result", game.result) }
+                    if let final = game.officialFinal {
+                        row("Final", final.label)
+                            .accessibilityIdentifier("tourneyGame.final")
+                    } else if !game.result.trimmingCharacters(in: .whitespaces).isEmpty {
+                        row("Result", game.result)
+                    }
                 }
                 if !venue.isEmpty {
                     Section("Directions to \(venue.name.isEmpty ? "the venue" : venue.name)") {
@@ -2376,6 +2386,25 @@ private struct TeamPageHarness: View {
             var t = sample
             t.teamId = "t-Reds"
             store.save(t)
+            // `-UITestFinalScores` (2026-12-01): a won Game (counts), a past
+            // Game with no final yet, and a lost Scrimmage (never counts).
+            if ProcessInfo.processInfo.arguments.contains("-UITestFinalScores") {
+                let day: TimeInterval = 86_400
+                var comets = TeamScheduledGame(id: "ui-comets", teamId: "t-Reds", time: Date().addingTimeInterval(-3 * day),
+                                               opponent: "Comets")
+                comets.ourScore = 5
+                comets.theirScore = 2
+                comets.finalizedAt = Date().addingTimeInterval(-3 * day)
+                store.saveTeamGame(comets)
+                var scrim = TeamScheduledGame(id: "ui-scrim", teamId: "t-Reds", kind: .scrimmage,
+                                              time: Date().addingTimeInterval(-2 * day), opponent: "Blaze")
+                scrim.ourScore = 1
+                scrim.theirScore = 8
+                scrim.finalizedAt = Date().addingTimeInterval(-2 * day)
+                store.saveTeamGame(scrim)
+                store.saveTeamGame(TeamScheduledGame(id: "ui-storm", teamId: "t-Reds", time: Date().addingTimeInterval(-day),
+                                                     opponent: "Storm"))
+            }
         }
     }
 }

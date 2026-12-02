@@ -1285,6 +1285,13 @@ struct PitchResultSheetView: View {
     /// `currentDefense`, or an edited pitch's saved copy) - names the
     /// players on the Fielded by chips and hints.
     var defense: [DefenseSlot] = []
+    /// Start with Foul / Hit / Hit by Pitch on (the clip review's marks,
+    /// 2026-12-01). Applied once each time the sheet opens, before the
+    /// Ball-spot default, so a strike mark on a ball spot isn't overridden.
+    var startsWithFoul = false
+    var startsWithHit = false
+    var startsWithHitBatter = false
+    @State private var didApplyStart = false
     var initialFieldingOuts: [FieldingOut]? = nil
     var initialErrorPositions: [String]? = nil
     var savedPlay: BasePlay? = nil
@@ -1324,6 +1331,15 @@ struct PitchResultSheetView: View {
             "high"
         ]
         return legacyStrikeLabels.contains(lower)
+    }
+
+    /// The clip review's Foul / Hit / HBP, once per opening.
+    private func applyStartingSelections() {
+        guard !didApplyStart else { return }
+        didApplyStart = true
+        if startsWithFoul { isFoulSelected = true }
+        if startsWithHit { isHitTagSelected = true }
+        if startsWithHitBatter { isHitBatter = true }
     }
 
     private func resetSelections() {
@@ -2449,16 +2465,19 @@ struct PitchResultSheetView: View {
                 if newValue {
                     countDraft.close()
                     initializeManualCountIfNeeded()
+                    applyStartingSelections()
                     applyBallDefaultIfNeeded()
                 } else {
                     restoreCountIfClosedWithoutSaving()
                     countDraft.close()
                     resetSelections()
+                    didApplyStart = false
                 }
             }
             .onAppear {
                 initializeManualCountIfNeeded()
                 seedFieldingIfNeeded()
+                applyStartingSelections()
                 applyBallDefaultIfNeeded()
             }
             .onDisappear {
@@ -2530,6 +2549,7 @@ struct PitchResultSheetView: View {
                                     )
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityIdentifier("batterPrompt.\(cell.jerseyNumber)")
                             }
                         }
                         .padding(.vertical, 2)

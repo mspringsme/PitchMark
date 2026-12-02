@@ -30,6 +30,13 @@ struct TeamScheduledGame: Identifiable, Equatable {
     var notes: String = ""
     /// Called off: stays on the schedule marked Canceled.
     var canceled: Bool = false
+    /// The team's official final score (2026-12-01, GameRecord.swift),
+    /// entered by the coach or a Scheduler. Nil until finalized.
+    var ourScore: Int? = nil
+    var theirScore: Int? = nil
+    var finalizedAt: Date? = nil
+    /// A Friendly's "count it in the team record?" answer.
+    var countsInRecord: Bool? = nil
 
     var firestoreData: [String: Any] {
         var data: [String: Any] = [
@@ -38,6 +45,10 @@ struct TeamScheduledGame: Identifiable, Equatable {
             "notes": notes, "canceled": canceled
         ]
         data["arriveAt"] = arriveAt.map { Timestamp(date: $0) } ?? NSNull()
+        data["ourScore"] = ourScore ?? NSNull()
+        data["theirScore"] = theirScore ?? NSNull()
+        data["finalizedAt"] = finalizedAt.map { Timestamp(date: $0) } ?? NSNull()
+        data["countsInRecord"] = countsInRecord ?? NSNull()
         return data
     }
 
@@ -63,6 +74,10 @@ struct TeamScheduledGame: Identifiable, Equatable {
         field = data["field"] as? String ?? ""
         notes = data["notes"] as? String ?? ""
         canceled = data["canceled"] as? Bool ?? false
+        ourScore = data["ourScore"] as? Int
+        theirScore = data["theirScore"] as? Int
+        finalizedAt = (data["finalizedAt"] as? Timestamp)?.dateValue()
+        countsInRecord = data["countsInRecord"] as? Bool
     }
 
     /// The same game in a tourney game's shape, for the game card and Track.
@@ -71,6 +86,9 @@ struct TeamScheduledGame: Identifiable, Equatable {
                                ourTeamId: teamId)
         game.canceled = canceled
         game.kind = kind
+        game.ourScore = ourScore
+        game.theirScore = theirScore
+        game.finalizedAt = finalizedAt
         return game
     }
 }
@@ -95,6 +113,12 @@ enum TeamSchedule {
         var source: Source
         var game: TourneyGame   // for the game card and Track
         var venue: TourneyPlace
+        /// Whether this game counts in the team record (GameRecord.swift):
+        /// tourney games always; a single game by its kind and answer.
+        var countsInRecord: Bool = true
+
+        /// The team's official final score, if entered.
+        var officialFinal: FinalScore? { game.officialFinal }
 
         var title: String {
             let o = opponent.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -117,7 +141,8 @@ enum TeamSchedule {
         let fromSingles = singles.map { single in
             Entry(id: single.id, teamId: single.teamId, time: single.time, opponent: single.opponent,
                   label: single.kind.title, canceled: single.canceled, source: .single,
-                  game: single.asTourneyGame, venue: single.venue)
+                  game: single.asTourneyGame, venue: single.venue,
+                  countsInRecord: GameRecordRules.counts(kind: single.kind, countsInRecord: single.countsInRecord))
         }
         // A followed tourney's games (its shared copy). The same game seen
         // as a team tourney too is listed once - team copies come first.
@@ -162,6 +187,16 @@ enum TeamSchedule {
         for game in tracked { marks[calendar.startOfDay(for: game.date), default: DayMarks()].tracked += 1 }
         for entry in scheduled { marks[calendar.startOfDay(for: entry.time), default: DayMarks()].scheduled += 1 }
         return marks
+    }
+
+    /// The team's record from its schedule (GameRecord.swift): the season
+    /// so far and the record after each counted game.
+    static func record(_ entries: [Entry]) -> (season: TeamRecord, after: [String: TeamRecord]) {
+        var seen = Set<String>()
+        return GameRecordRules.record(entries.filter { seen.insert($0.id).inserted }.map {
+            GameRecordRules.Game(id: $0.id, time: $0.time, final: $0.officialFinal,
+                                 counts: $0.countsInRecord, canceled: $0.canceled)
+        })
     }
 
     /// Whether starting to track this game asks about stats.
