@@ -856,7 +856,10 @@ Full-screen covers aren't sheets and keep their own top bars.
   Merge Duplicates' cleaned-up duplicate stayed listed until relaunch.
 - Home opens with every section collapsed and collapses them on every
   switch to the Home tab (`isHomeTabActive`, not `.onAppear`, which also
-  fires on popping back inside Home). Players starts on All.
+  fires on popping back inside Home). Players starts on All, filtered to
+  My Teams (2026-12-03, `PlayerDirectoryFilter.myTeams`: your teams under
+  My Teams + joined ones, no opponents) until the coach changes the
+  filter (`playerFilterTouched`). Joined teams are in the filter's list.
 
 ## Call Sheet (2026-11-14)
 
@@ -1297,6 +1300,90 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
 - **Sponsors show on team tourney pages** (`TourneyReadView(sponsors:)`,
   surface `.tourneyPage`) and the team page, so members see them.
 
+## A team you joined, seen as your own (2026-12-01)
+
+- **Families are approved by the coach (2026-12-02, user's call)** -
+  JoinRequests.swift. The Family link makes `teams/{t}/joinRequests/{uid}`
+  (roles parent, only the fields the rules list); the creator approves
+  (writes the member doc - rules allow it only for someone who asked,
+  with no more than the role asked for) or declines; the family can
+  cancel. A request opens nothing. The Scheduler's single-use link still
+  joins directly. Coach: Team Members shows "Asking to join" with
+  Approve/Decline, Home's team row an "N asking" badge
+  (`JoinRequestBadges`). Family: Home's My Teams shows "Waiting for the
+  coach" with Cancel (collection-group `joinRequests.uid`, index in
+  firestore.indexes.json). New family codes carry `teamName`. The
+  family's phone reacts at once (`JoinRequestWatcher`, 2026-12-03): it
+  watches its own member doc and request per waiting team - approved =
+  Home reloads its teams, declined = the row goes. Rules
+  tests J1-J9 (joinRequests.test.mjs); teamSchedule R3/R4 now expect a
+  request. Rules + the `joinRequests.uid` index DEPLOYED 2026-12-03;
+  older builds' Family join now fails (intended).
+
+- **Every invited member (Scheduler or Family) sees the team like their
+  own, view only** (user's calls): listed under Home's My Teams marked
+  "Joined · Family/Scheduler" (`joinedTeamRow`, even with no team of
+  their own - it used to say "not on any teams"), opening the same
+  `TeamRosterView` with no edit controls, per-player Pitching / Hit &
+  Field buttons, Team Batting / Fielding, and a **Games** section: the
+  creator's tracked games for the team (either side), each opening
+  `JoinedGameView` - pitch cards with Replay. Their players are in
+  Home's Players list (`JoinedPlayerStatsHub`, no edit actions).
+- **Only the creator's games, and stats from this team's games only**
+  (JoinedTeam.swift: `JoinedTeamRules`, `TeamGamesSource`,
+  `loadJoinedTeamGames`). The stats screens take `gamesSource:` and then
+  read `users/{creator}/games/{id}/pitchEvents` (+ runnerEvents), never
+  /pitchers or /hitters, which stay owner-only.
+- **Rules: JOINED TEAM VIEW** in `users/{ownerUid}/games/{gameId}` - a
+  member of the game's `teamId` or `awayTeamId` reads it (and its
+  pitchEvents / runnerEvents) when the game's owner created that team.
+  Read only. Rules tests: `rules-tests/tests/joinedTeam.test.mjs`.
+  Rules DEPLOYED 2026-12-02 (R10-R11 needed no rules change).
+- A member never runs the roster backfill (`ensureTeamPlayerHasPitcherAndHitter`).
+- **A parent's own games blend in, on their phone only (2026-12-02,
+  user's choice C)** - TeamStatsBlend.swift. In a game both tracked
+  (paired by `scheduledGameId`, never by date) the child's batting,
+  pitching, running and own fielding line come from the parent's game,
+  everyone else's from the coach's; team fielding totals stay the coach's
+  (`FieldingLedger(childOnly:)`). A game only the parent tracked counts
+  whole. The child = **My Players** (`MyPlayersStore`,
+  `users/{uid}/meta/myPlayers`, team -> roster row ids); none picked =
+  the coach's game wins. Stats say "Includes N games you tracked"; the
+  roster's Games marks the parent's "Yours". It all rides
+  `TeamGamesSource.mine` (`TeamGamesSource.joined`).
+- **Tracking a joined team's game uses THAT team (2026-12-02, device
+  video: a Reds game showed "Knights 16U vs. Sycos" with the parent's own
+  Knights pitcher)** - JoinedTracking.swift. The tracker looks team names
+  up with `loadMyTeams(includeJoined: true)` and never keeps the last
+  game's name; `pitchers` is `ownPitchers` + the joined team's roster
+  pitchers (`joinedTeamPitchers`, records the coach owns - picking only);
+  our side's pitcher must be on that roster (`pitcherBelongs`); no "New
+  Pitcher on Reds" and no roster backfill (the coach's roster). A game
+  from an older build gets `teamOwnerUid` filled in on load. Home's rows
+  read "Reds vs. Sycos" (`JoinedTracking.matchupTitle`, joined teams too).
+- **Quick lineup** (Set Opponent's top button, any game): a real opponent
+  team named from the game, our designation (else the game's season),
+  number-only batters #1-#9, all in the lineup - so each side shows only
+  its own batters (a bare number shows on both). Start Tracking on a
+  joined team copies the coach's lineup when he started the same
+  scheduled game (`seedFromCoachLineup`: our order + positions; his
+  opponent numbers become the quick opponent). Matched by schedule entry,
+  never date. `-UITestJoinedGame` seeds Reds (coach's) vs. Sycos.
+- **A family's joined-team game is Track Game only** (user's call,
+  2026-12-02): created as `.scout`, opened as Track Game
+  (`JoinedTracking.trackingMode`), no Call Pitches in the Key menu, and
+  never the key question (`TrackerKeyRules.showsKeyReminder(joinedTeamGame:)`).
+  The opponent's roster always counts as pitchers in the picker
+  (`gameRosterPitchers`), so a quick lineup's batters can pitch.
+- **Start Tracking on a joined team keeps the team** (it used to clear
+  `teamId`) and sets `Game.teamOwnerUid`; the tracker then never writes
+  the coach's /pitchers or /hitters copies
+  (`TeamStatsBlend.writesCareerCopies`). Rules tests R10-R11. Planned
+  next: My scoring (per-play + where my child played), a live position
+  heads-up to the scorer, My Circle.
+- `-UITestJoinedTeam` opens a Family's view of a coach's team in memory;
+  with `-UITestHomeSchedule` it's on Home's Teams list instead.
+
 ## Home's Games and Teams (2026-11-24, second pass)
 
 - **Games + offers Game / Tournament / Pitching Practice Session**
@@ -1430,6 +1517,13 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
   COLLECTION_GROUP override in firestore.indexes.json (deployed
   2026-11-24). Without it the query fails quietly and Following never
   shows - the first two-phone test hit exactly that.
+- **Following (2026-12-03):** `FeedFollower.id` is team + uid (it was the
+  uid alone, so every followed team's row shared one identity and rows
+  stuck). A followed team you're also a member of isn't listed under
+  Following (`FollowingRules.listed`). A waiting follower can Cancel; a
+  followed team's game list has Stop Following (⋯, confirm at the sheet
+  root) and folds games older than 3 days under Earlier games
+  (`FollowingRules.split`).
 - Rules tests: `rules-tests/tests/gameFeeds.test.mjs`. Rules DEPLOYED 2026-11-24; `appConfig/flags` has `gameFeeds: true` (set with `functions/scripts/setAppFlags.js` - also the kill switch: `killSwitch=true`).
 
 ## Play animation in the feed card (2026-11-25)
@@ -1595,12 +1689,56 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
   never reloaded under it).
 - **The pitcher picker's scopes are separate pills** (`PitcherScopeChips`)
   - in one segmented capsule they blended together (user).
+- **Pitch cards have one Replay button (2026-12-01, user)**: it opens
+  the at-bat sheet (`CoachAtBatReplaySheet`), which plays the pitch and
+  then, for a pitch with a field play, the play under it
+  (`PitchReplayView(fieldPlays:)`, from `CardReplayRules.fieldPlays`),
+  with "Replay play". The separate Play capsule is gone from pitch cards;
+  runner cards keep theirs. The feed's sheet is unchanged (no plays).
 - **The coach / scorer can replay the field animation** (user's call):
   a Play capsule beside Pitch on any card with a ball in play or runner
   moves (`PitchCardReplay.field/hasField`), and on base-running cards
   (`RunnerCardReplay`, environment `runnerCardReplay`). Both build the
   feed's own event (`CardReplayRules.fieldPlan`), so they play what a
   follower sees. Set by `CardReplayPresenter`; the Display never sets it.
+
+## Game summary (2026-12-03, step 1)
+
+- **Shown whenever a game has recorded play** (user's call, not only
+  after a final): the past-game card's Summary sections (`PastGameCard`
+  `summary:`), the tracker's Key menu "Game Summary…" (posts
+  `.gameSummaryRequested`; Home opens the card, even mid-game), and a
+  joined team's game ("Game Summary" on `JoinedGameView`).
+- Rules in GameSummary.swift (`GameSummaryRules.summary`): innings from
+  the outs (a new half on a side change or after 3 outs; one tracked side
+  = a half per inning), line score, key plays (2B/3B/HR, RBI hits, double
+  plays, inning-ending K, errors that scored), standouts (best hitter by
+  hits then RBI, our pitchers via `PitchStatsCalculator`, a fielder with
+  2+ chances). A family's My Players come first.
+- **Sentences are templates, results only** (`GameSummaryRules.templates`,
+  3 wordings per kind, picked by the pitch id so a play keeps its
+  wording) - never a call, code or key; a test fails if one leaks.
+  Next: the user supplies phrases through a Q&A to widen the wordings.
+- Replay on a key play uses `CardReplayPresenter`, applied at the card's
+  root - a sheet from inside a List section didn't open.
+- **Phrases (2026-12-04):** 12 wordings per kind (84), user review list in
+  `docs/GAME_SUMMARY_PHRASES.md` - keep it in step with the templates; a
+  test checks every placeholder.
+- **Clips in the recap (ClipRecap.swift, 2026-12-04):** reviewing a tap
+  mark saves its pitch on the mark (`ClipMark.pitchId`, set in
+  `persistPitchEvent` via `ClipMarkReviewCenter.marksLinkingCurrent`); a
+  key play then has **Clip** (opens the clip at that second,
+  `ClipAtTimeSheet`, through `GameClipPresenter` at the card's root), and
+  **Your Clips** lists this phone's clips of the game (a family's own
+  game of the same scheduled game too). Clips stay on the phone.
+- **Game clips file themselves** into Moments → **Games** (folder
+  `isGamesFolder`) → a sub-folder per game (`MomentBucket.gameId`, found
+  by game never name, "Reds vs. Storm · Dec 5"): on save (game Clip,
+  Moments camera with game info) and when Add Game Info is applied; never
+  a clip already in a folder. Folders shows "Organize N game clips into
+  Games" for older ones.
+- `-UITestGameSummary` (+ `-UITestHomeSchedule -UITestLastLive`) gives
+  LAST's game in-memory pitches.
 
 ## Practices, Next tile, Players hub (2026-11-30)
 
@@ -1731,6 +1869,16 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
   changed on the team page / an editor reaches the coach's / Scheduler's
   own linked game (`ownFinalsFollowOfficial`, watching
   `officialFinalsSignature`) - never a Family's.
+- **Schedule rows on Home have a ⋯ (2026-12-01, user: "way too
+  confusing" without one)** - `scheduledEntryMenu`, only for whoever
+  `canFinalize` the entry: Edit Game…, Add/Edit Final Score…, Open
+  Tournament, Mark Canceled, Remove from Schedule… (asks first,
+  `ScheduleEntryRemovalDialog` at Home's root). Schedule entries have no
+  archive - they carry no stats.
+- **LAST counts finals entered on the schedule** (`LastLiveCard.ScheduledFinal`,
+  `isScheduled`): the newer of a tracked game's last activity and an
+  entry's `finalizedAt`; tapping it opens the entry's summary.
+  `-UITestScheduledFinal` seeds a 4-1 win over Storm.
 - UI tests: `-UITestTeamPage -UITestFinalScores` seeds a 5-2 win, a lost
   Scrimmage and a past game with no final.
 

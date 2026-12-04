@@ -48,8 +48,37 @@ struct MomentFoldersView: View {
         folders.filter { $0.isHighlightReelsFolder != true }
     }
 
+    /// Game clips not in a folder yet (ClipRecap.swift) - filed by
+    /// Organize into Games → one sub-folder per game.
+    @State private var isOrganizing = false
+
     var body: some View {
         VStack(spacing: 0) {
+            let unfiled = GameFolderRules.toOrganize(moments).count
+            if unfiled > 0 {
+                Button {
+                    isOrganizing = true
+                    authManager.organizeGameClips { _ in
+                        isOrganizing = false
+                        authManager.loadMomentFolders { folders = $0 }
+                        onMomentsNeedRefresh()
+                    }
+                } label: {
+                    HStack {
+                        if isOrganizing { ProgressView() }
+                        Label("Organize \(unfiled) game clip\(unfiled == 1 ? "" : "s") into Games",
+                              systemImage: "folder.badge.gearshape")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                }
+                .buttonStyle(.bordered)
+                .tint(Color.pitchMarkActiveGray)
+                .disabled(isOrganizing)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .accessibilityIdentifier("moments.organizeGames")
+            }
             if let highlightReelsFolder {
                 NavigationLink {
                     MomentFolderDetailView(folder: highlightReelsFolder, moments: moments, onOpenMoment: onOpenMoment, onMomentsNeedRefresh: onMomentsNeedRefresh)

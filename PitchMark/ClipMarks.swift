@@ -66,6 +66,10 @@ struct ClipMark: Codable, Equatable, Identifiable {
     var kind: ClipMarkKind
     /// Seconds into the clip.
     var seconds: Double
+    /// The pitch this mark was reviewed into (2026-12-04): the game
+    /// summary's key play finds its clip by it. Nil before review, and on
+    /// marks reviewed before this existed.
+    var pitchId: String? = nil
 }
 
 /// Collects marks while the camera records. Marks only count while
@@ -225,6 +229,15 @@ final class ClipMarkReviewCenter: ObservableObject {
     private(set) var videoURL: URL? = nil
 
     var current: ClipMark? { queue?.current }
+    /// The clip being reviewed.
+    var momentId: String? { queue?.momentId }
+
+    /// The current mark was saved as this pitch: every mark, with that one
+    /// linked - what the clip stores (2026-12-04, ClipRecap).
+    func marksLinkingCurrent(to pitchId: String) -> [ClipMark]? {
+        guard let queue, let mark = queue.current else { return nil }
+        return ClipMarkLinks.link(queue.marks, markId: mark.id, pitchId: pitchId)
+    }
     var isReviewing: Bool { current != nil }
 
     func begin(momentId: String, marks: [ClipMark], videoURL: URL?) {

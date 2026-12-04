@@ -586,6 +586,9 @@ struct JoinTeamSheet: View {
                     dismiss()
                 case .success(.followerPending(let teamName)):
                     followerNote = "You asked to follow \(teamName). The coach approves you - then their games show under Home → Teams → Following."
+                case .success(.familyPending(let teamName)):
+                    onJoined()
+                    followerNote = "You asked to join \(teamName). The coach approves you - then the team is under Home → Teams → My Teams."
                 case .failure(let error):
                     errorText = error.localizedDescription
                 }

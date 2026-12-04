@@ -968,6 +968,8 @@ struct MomentsLibraryView: View {
                 switch result {
                 case .success(let saved):
                     defer { completion(saved.id) }
+                    // A clip with game info files into Moments → Games.
+                    authManager.fileGameMomentIfNeeded(saved) { refreshMoments() }
                     if tagLocation, let id = saved.id {
                         MomentLocationTagger.shared.fetchCityName { city in
                             guard let city else { return }

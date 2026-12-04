@@ -20,6 +20,9 @@ extension Notification.Name {
     // The tracker's "Final Score…" (2026-12-01): Home opens its Final Score
     // sheet for this game ("gameId"), which knows the team schedule rules.
     static let finalScoreRequested = Notification.Name("finalScoreRequested")
+    // The tracker's "Game Summary…" (2026-12-03): Home opens this game's
+    // past-game card with its summary ("gameId"), even mid-game.
+    static let gameSummaryRequested = Notification.Name("gameSummaryRequested")
     // A finalized game's score changed in the tracker ("gameId", "us",
     // "them"): Home moves its final (and the team's official one).
     static let finalizedScoreChanged = Notification.Name("finalizedScoreChanged")

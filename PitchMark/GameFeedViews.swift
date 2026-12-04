@@ -325,7 +325,7 @@ final class TeamFollowersModel: ObservableObject {
                     self.members?.shareItems = TeamMembersModel.ShareItems(items: [
                         "Follow \(self.teamName)'s games in PitchMark - live results as they happen: "
                             + "\(TeamAccessRules.inviteLink(token).absoluteString)\n"
-                            + "Or in PitchMark: Home → Teams → + → Join a Team, code \(token). The coach approves you."
+                            + "Or in PitchMark: Home → Teams → Have an invite? Join a Team, code \(token). The coach approves you."
                     ])
                 case .failure(let error):
                     self.errorText = error.localizedDescription
@@ -422,6 +422,9 @@ final class FollowedTeamsModel: ObservableObject {
 
 /// The teams this account follows, on Home's Teams (behind gameFeeds).
 struct FollowedTeamsSection: View {
+    /// Teams this account is on as a member - listed under My Teams, so
+    /// not again here (2026-12-03).
+    var memberTeamIds: Set<String> = []
     @StateObject private var model = FollowedTeamsModel()
     @ObservedObject private var flags = AppFeatureFlagStore.shared
     @State private var open: FeedFollower?
@@ -429,7 +432,8 @@ struct FollowedTeamsSection: View {
     var body: some View {
         if flags.flags.isOn(.gameFeeds) {
             VStack(alignment: .leading, spacing: 8) {
-                if !model.teams.isEmpty {
+                let listed = FollowingRules.listed(model.teams, memberTeamIds: memberTeamIds)
+                if !listed.isEmpty {
                     Text("Following")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.secondary)
@@ -437,28 +441,40 @@ struct FollowedTeamsSection: View {
                         .padding(.top, 4)
                         .accessibilityAddTraits(.isHeader)
                 }
-                ForEach(model.teams) { team in
-                    Button {
-                        if team.approved { open = team }
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(team.teamName ?? "Team")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                Text(team.approved ? "Follower · Game Feeds" : "Waiting for the coach to approve")
-                                    .font(.caption).foregroundStyle(.secondary)
+                ForEach(listed) { team in
+                    HStack {
+                        Button {
+                            if team.approved { open = team }
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(team.teamName ?? "Team")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Text(team.approved ? "Follower · Game Feeds" : "Waiting for the coach to approve")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if team.approved { Image(systemName: "chevron.right").foregroundStyle(.secondary) }
                             }
-                            Spacer()
-                            if team.approved { Image(systemName: "chevron.right").foregroundStyle(.secondary) }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        if !team.approved, let teamId = team.teamId {
+                            // Asked but not approved: take it back.
+                            Button("Cancel", role: .destructive) {
+                                GameFeedService.shared.leaveTeam(teamId: teamId) { _ in model.reload() }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("following.cancel")
                         }
                     }
-                    .buttonStyle(.plain)
                     .accessibilityIdentifier("following.team")
                 }
             }
             .task { model.reload() }
-            .appSheet(item: $open, chrome: .handle) { team in
+            .appSheet(item: $open, onDismiss: { model.reload() }, chrome: .handle) { team in
                 FollowerTeamFeedsView(teamId: team.teamId ?? "", teamName: team.teamName ?? "Team")
             }
         }
@@ -472,6 +488,8 @@ struct FollowerTeamFeedsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var feeds: [GameFeedDoc] = []
     @State private var listener: ListenerRegistration?
+    @State private var showEarlier = false
+    @State private var confirmStop = false
 
     private struct GameEntry: Identifiable {
         var id: String
@@ -495,32 +513,87 @@ struct FollowerTeamFeedsView: View {
                     Text("No game feeds yet. When a scorer starts one, it shows here.")
                         .foregroundStyle(.secondary)
                 }
-                ForEach(games) { game in
-                    NavigationLink {
-                        FollowerGameView(label: game.label, feeds: game.feeds)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(game.label).font(.body.weight(.semibold))
-                            Text([game.startsAt.map { $0.formatted(date: .abbreviated, time: .shortened) },
-                                  "\(game.feeds.count) feed\(game.feeds.count == 1 ? "" : "s")"]
-                                .compactMap { $0 }.joined(separator: " · "))
-                                .font(.footnote).foregroundStyle(.secondary)
+                // Recent games on top; older ones fold away (2026-12-03 -
+                // every game ever fed used to stay in one long list).
+                let split = FollowingRules.split(games, startsAt: \.startsAt, now: Date())
+                ForEach(split.recent) { game in gameRow(game) }
+                if !split.earlier.isEmpty {
+                    Section {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) { showEarlier.toggle() }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(showEarlier ? "Hide earlier games" : "Earlier games (\(split.earlier.count))")
+                                    .font(.subheadline.weight(.semibold))
+                                Image(systemName: "chevron.down")
+                                    .font(.caption.weight(.semibold))
+                                    .rotationEffect(.degrees(showEarlier ? 0 : -90))
+                            }
+                            .foregroundStyle(.secondary)
+                        }
+                        .accessibilityIdentifier("following.earlier")
+                        if showEarlier {
+                            ForEach(split.earlier) { game in gameRow(game) }
                         }
                     }
+                }
+                // Following is game results only (2026-12-02: a parent
+                // joined as a follower and wondered where the team was).
+                Section {
+                } footer: {
+                    Text("Following shows game results only. On the team? Ask the coach for the Family link - then the team, its games and stats are under My Teams.")
                 }
             }
             .navigationTitle(teamName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("Stop Following", role: .destructive) { confirmStop = true }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityIdentifier("following.menu")
+                }
             }
         }
+        // At the sheet's root (CLAUDE.md, Dialogs).
+        .appConfirmationDialog(
+            isPresented: $confirmStop,
+            title: "Stop Following \(teamName)?",
+            message: "Its games leave your list. To follow again, ask the coach for the follower link.",
+            primaryTitle: "Stop Following",
+            primaryRole: .destructive,
+            primaryAction: {
+                listener?.remove()
+                GameFeedService.shared.leaveTeam(teamId: teamId) { _ in
+                    DispatchQueue.main.async { dismiss() }
+                }
+            },
+            secondaryTitle: "Cancel"
+        )
         .onAppear {
             listener = GameFeedService.shared.listenFeeds(teamId: teamId) { list in
                 feeds = list.filter { $0.audience != .nobody }
             }
         }
         .onDisappear { listener?.remove() }
+    }
+
+    private func gameRow(_ game: GameEntry) -> some View {
+        NavigationLink {
+            FollowerGameView(label: game.label, feeds: game.feeds)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(game.label).font(.body.weight(.semibold))
+                Text([game.startsAt.map { $0.formatted(date: .abbreviated, time: .shortened) },
+                      "\(game.feeds.count) feed\(game.feeds.count == 1 ? "" : "s")"]
+                    .compactMap { $0 }.joined(separator: " · "))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityIdentifier("following.game")
     }
 }
 

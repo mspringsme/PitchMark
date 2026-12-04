@@ -173,6 +173,8 @@ struct GameClipBarModifier: ViewModifier {
             switch result {
             case .success(let saved):
                 guard let id = saved.id else { return }
+                // Moments → Games → this game (ClipRecap.swift).
+                authManager.fileGameMomentIfNeeded(saved)
                 let savedVideo = saveLocalMomentVideo(from: url, momentId: id, autoBackupToPhotos: true)
                 Task { @MainActor in
                     let video = savedVideo ? localMomentVideoURL(for: id) : nil

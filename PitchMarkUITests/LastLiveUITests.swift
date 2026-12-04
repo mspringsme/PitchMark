@@ -72,6 +72,33 @@ final class LastLiveUITests: XCTestCase {
                       "Open Game opens it")
     }
 
+    /// 2026-12-01: a final entered only on the team schedule is LAST, and
+    /// the row has a ⋯ (it had none - "way too confusing"): Edit, Final
+    /// Score, Cancel, Remove from Schedule.
+    func testAScheduleFinalIsLastAndItsRowHasAMenu() {
+        let app = launch(["-UITestScheduledFinal"])
+        let tile = app.buttons["home.lastLive"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        waitForLabel(tile, contains: "Storm")
+        waitForLabel(tile, contains: "us 4")
+
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Scheduled'")).firstMatch.tap()
+        let menu = app.buttons.matching(NSPredicate(format: "identifier == 'scheduledRow.menu' AND value CONTAINS 'Storm'")).firstMatch
+        for _ in 0..<6 where !menu.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "the schedule row's ⋯")
+        menu.tap()
+        for item in ["Edit Game…", "Edit Final Score…", "Mark Canceled", "Remove from Schedule…"] {
+            XCTAssertTrue(app.buttons[item].waitForExistence(timeout: 3), item)
+        }
+        app.buttons["Remove from Schedule…"].tap()
+        let remove = app.buttons["Remove"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5), "asks first")
+        remove.tap()
+        let storm = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Storm'")).matching(NSPredicate(format: "identifier != 'home.lastLive'")).firstMatch
+        XCTAssertTrue(storm.waitForNonExistence(timeout: 5), "gone from the list")
+        XCTAssertFalse(tile.label.contains("Storm"), "and from LAST")
+    }
+
     func testLiveShowsScoreInningAndTimeSinceItStarted() {
         let app = launch(["-UITestLastLiveOpen"])
         let tile = app.buttons["home.lastLive"]

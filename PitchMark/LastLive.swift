@@ -49,6 +49,20 @@ enum LastLiveCard {
         var them: Int
         var date: Date
         var result: Result?
+        /// A team schedule entry's official final, not a tracked game
+        /// (2026-12-01: a coach who only enters finals on the schedule
+        /// saw "No games yet").
+        var isScheduled = false
+    }
+
+    /// A finished game on the team schedule that nobody here tracked.
+    struct ScheduledFinal: Equatable {
+        var id: String
+        var opponent: String
+        var final: FinalScore
+        var date: Date
+        /// When the final was entered (else the game's time).
+        var finalizedAt: Date?
     }
 
     enum State: Equatable {
@@ -93,7 +107,8 @@ enum LastLiveCard {
         us > them ? .win : (us < them ? .loss : .tie)
     }
 
-    static func state(games: [Game], openGameId: String?, uid: String?, load: Load, now: Date) -> State {
+    static func state(games: [Game], openGameId: String?, uid: String?, load: Load, now: Date,
+                      scheduledFinals: [ScheduledFinal] = []) -> State {
         let candidates = games.filter { $0.id != nil && !$0.isArchived && isOwn($0, uid: uid) && hasStarted($0) }
 
         // LIVE: open here and moved within `staleAfter`. Several (not
@@ -112,9 +127,21 @@ enum LastLiveCard {
                               isConfirmed: load == .confirmed))
         }
 
+        // LAST: the most recent tracked game or finalized schedule entry,
+        // by when it last moved (a schedule entry: when its final was put in).
         let last = candidates
             .filter { $0.id != live?.id }
             .max { (lastActivity($0) ?? $0.date) < (lastActivity($1) ?? $1.date) }
+        let lastScheduled = scheduledFinals
+            .filter { $0.date <= now }
+            .max { ($0.finalizedAt ?? $0.date) < ($1.finalizedAt ?? $1.date) }
+        let trackedMoved = last.map { lastActivity($0) ?? $0.date }
+        if let entry = lastScheduled,
+           trackedMoved.map({ (entry.finalizedAt ?? entry.date) > $0 }) ?? true {
+            return .last(Last(gameId: entry.id, opponent: opponentName(entry.opponent), us: entry.final.ours,
+                              them: entry.final.theirs, date: entry.date,
+                              result: result(us: entry.final.ours, them: entry.final.theirs), isScheduled: true))
+        }
         if let game = last, let id = game.id {
             // Its final score when one was entered, else the scoreboard.
             let us = game.finalizedAt != nil ? (game.finalUs ?? game.us) : game.us

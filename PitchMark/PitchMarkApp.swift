@@ -61,6 +61,9 @@ struct RootView: View {
                 SignGridUITestHarness()
             } else if Self.isUITestRoster {
                 RosterUITestHarness()
+            } else if JoinedTeamDemo.isOn && !ProcessInfo.processInfo.arguments.contains("-UITestHomeSchedule") {
+                // A Family's view of a coach's team (JoinedTeam.swift).
+                JoinedTeamUITestHarness()
             } else if Self.isUITestMomentEditors {
                 MomentEditorsUITestHarness()
             } else if Self.isUITestHomeActions {
@@ -279,6 +282,11 @@ struct RootView: View {
                     rootAlert = RootAlert(
                         title: "Asked to Follow \(teamName)",
                         message: "The coach approves you. Then their games show under Home → Teams → Following."
+                    )
+                case .success(.familyPending(let teamName)):
+                    rootAlert = RootAlert(
+                        title: "Asked to Join \(teamName)",
+                        message: "The coach approves you. Then the team is under Home → Teams → My Teams."
                     )
                 case .success(.member(let team)):
                     rootAlert = RootAlert(

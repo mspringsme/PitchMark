@@ -86,6 +86,10 @@ struct Game: Identifiable, Codable {
     var createdAt: Date = Date()
     var archivedAt: Date? = nil
     var teamId: String? = nil
+    /// Set when this game was tracked for a team someone else created (a
+    /// team you joined, 2026-12-02): that team's creator. Its pitches never
+    /// go into their career records (TeamStatsBlend.writesCareerCopies).
+    var teamOwnerUid: String? = nil
     /// Game, Friendly or Scrimmage (2026-11-24). Nil = a Game (every game
     /// saved before).
     var kind: GameKind? = nil

@@ -4,7 +4,7 @@
 //      make one for any team and join it)
 //   R2 invites are Scheduler ("assistant") or Family ("parent") only; a
 //      reusable code is Family only
-//   R3 a family joins with the reusable code as Family only; an expired
+//   R3 a family ASKS with the reusable code (2026-12-02), as Family only; an expired
 //      code or another team's code fails
 //   R4 a reusable code can't be used up
 //   R5 a Scheduler still joins once with a single-use invite
@@ -110,32 +110,37 @@ describe("R2 invite roles", () => {
   });
 });
 
-describe("R3 joining with the family code", () => {
-  it("a family joins as Family", async () => {
-    await assertSucceeds(setDoc(doc(db("newfam"), `teams/${TEAM}/members/newfam`),
+// R3/R4 changed 2026-12-02 (user's call): a family code asks to join and
+// the coach approves - it never makes a membership itself. The request's
+// own rules are J1-J9 in joinRequests.test.mjs.
+const request = (uid, roles, inviteToken) => ({ uid, name: uid, teamName: "Reds", roles, inviteToken });
+
+describe("R3 the family code asks to join", () => {
+  it("it no longer joins directly", async () => {
+    await assertFails(setDoc(doc(db("newfam"), `teams/${TEAM}/members/newfam`),
       membership("newfam", ["parent"], "fam")));
   });
 
+  it("a family asks as Family", async () => {
+    await assertSucceeds(setDoc(doc(db("newfam"), `teams/${TEAM}/joinRequests/newfam`),
+      request("newfam", ["parent"], "fam")));
+  });
+
   it("not as a Scheduler or Coach", async () => {
-    await assertFails(setDoc(doc(db("newfam"), `teams/${TEAM}/members/newfam`),
-      membership("newfam", ["assistant"], "fam")));
-    await assertFails(setDoc(doc(db("newfam"), `teams/${TEAM}/members/newfam`),
-      membership("newfam", ["coach"], "fam")));
+    await assertFails(setDoc(doc(db("newfam"), `teams/${TEAM}/joinRequests/newfam`),
+      request("newfam", ["assistant"], "fam")));
+    await assertFails(setDoc(doc(db("newfam"), `teams/${TEAM}/joinRequests/newfam`),
+      request("newfam", ["coach"], "fam")));
   });
 
   it("an expired code fails", async () => {
-    await assertFails(setDoc(doc(db("newfam"), `teams/${TEAM}/members/newfam`),
-      membership("newfam", ["parent"], "famOld")));
+    await assertFails(setDoc(doc(db("newfam"), `teams/${TEAM}/joinRequests/newfam`),
+      request("newfam", ["parent"], "famOld")));
   });
 
   it("another team's code fails", async () => {
-    await assertFails(setDoc(doc(db("newfam"), `teams/${TEAM}/members/newfam`),
-      membership("newfam", ["parent"], "famHawks")));
-  });
-
-  it("no code at all fails", async () => {
-    await assertFails(setDoc(doc(db("newfam"), `teams/${TEAM}/members/newfam`),
-      { uid: "newfam", roles: ["parent"], addedByUid: "coach" }));
+    await assertFails(setDoc(doc(db("newfam"), `teams/${TEAM}/joinRequests/newfam`),
+      request("newfam", ["parent"], "famHawks")));
   });
 });
 
@@ -145,9 +150,9 @@ describe("R4 the family code can't be used up", () => {
       { redeemedByUid: "newfam", redeemedAt: Timestamp.now() }));
   });
 
-  it("two families both join with it", async () => {
-    await assertSucceeds(setDoc(doc(db("fam1"), `teams/${TEAM}/members/fam1`), membership("fam1", ["parent"], "fam")));
-    await assertSucceeds(setDoc(doc(db("fam2"), `teams/${TEAM}/members/fam2`), membership("fam2", ["parent"], "fam")));
+  it("two families both ask with it", async () => {
+    await assertSucceeds(setDoc(doc(db("fam1"), `teams/${TEAM}/joinRequests/fam1`), request("fam1", ["parent"], "fam")));
+    await assertSucceeds(setDoc(doc(db("fam2"), `teams/${TEAM}/joinRequests/fam2`), request("fam2", ["parent"], "fam")));
   });
 });
 

@@ -1478,15 +1478,11 @@ struct PitchCardReplay {
     var open: (PitchEvent, [PitchEvent]) -> Void
     var inline: (PitchEvent, [PitchEvent], @escaping () -> Void) -> AnyView?
     var finished: (PitchEvent) -> Void
-    /// The field animation alone (ball and runners), replayed from the
-    /// card's Play button (2026-11-29, user's call: the coach / scorer can
-    /// replay it, not only see it once after saving). Nil = no animation
-    /// for this pitch (a ball, strike or foul).
-    var field: (PitchEvent, [PitchEvent], @escaping () -> Void) -> AnyView? = { _, _, _ in nil }
-    var hasField: (PitchEvent, [PitchEvent]) -> Bool = { _, _ in false }
+    // A pitch card's field play now runs in the replay sheet after its
+    // pitch (2026-12-01, user: one Replay button plays both).
 }
 
-/// The same Play button for the base-running cards between the pitches
+/// A Play button for the base-running cards between the pitches
 /// (steals, caught stealing, pickoffs, advances).
 struct RunnerCardReplay {
     var field: (RunnerEvent, @escaping () -> Void) -> AnyView?
@@ -1545,8 +1541,8 @@ struct PitchReplayCapsule: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Image(systemName: "circle.grid.3x3.fill")
-                Text("Pitch")
+                Image(systemName: "play.fill")
+                Text("Replay")
             }
             .font(.caption.weight(.semibold))
             .padding(.horizontal, 8)
@@ -1555,7 +1551,7 @@ struct PitchReplayCapsule: View {
             .background(Capsule().stroke(Color.pitchMarkActiveGray.opacity(0.5), lineWidth: 1))
         }
         .buttonStyle(.borderless)
-        .accessibilityLabel("Pitch replay")
+        .accessibilityLabel("Replay the pitch and the play")
         .accessibilityIdentifier("card.pitchReplay")
     }
 }
@@ -1574,8 +1570,7 @@ struct PitchResultCard: View {
     /// The coach's pitch replay (PitchMark only; nil on the Display).
     @Environment(\.pitchCardReplay) private var replay
     @State private var inlinePlaying = false
-    /// The Play button's replay of the field animation; a new token restarts it.
-    @State private var fieldPlayToken: UUID? = nil
+
     @State private var didAutoPlay = false
 
     init(
@@ -1773,11 +1768,6 @@ struct PitchResultCard: View {
             if inlinePlaying, let replay,
                let inline = replay.inline(event, resolvedAllEvents, { inlinePlaying = false; replay.finished(event) }) {
                 inline
-            } else if let token = fieldPlayToken, let replay,
-                      let field = replay.field(event, resolvedAllEvents, { if fieldPlayToken == token { fieldPlayToken = nil } }) {
-                field
-                    .id(token)
-                    .accessibilityIdentifier("card.fieldAnimation")
             }
         }
         .padding(.horizontal, 2)
@@ -1796,16 +1786,9 @@ struct PitchResultCard: View {
 
     private var replayButton: AnyView? {
         guard let replay, !isSelecting, replay.canReplay(event, allEvents) else { return nil }
-        let hasField = replay.hasField(event, allEvents)
-        return AnyView(HStack(spacing: 6) {
-            PitchReplayCapsule { replay.open(event, allEvents) }
-            if hasField {
-                FieldReplayCapsule {
-                    inlinePlaying = false
-                    fieldPlayToken = UUID()
-                }
-            }
-        })
+        // One Replay (2026-12-01, user): the at-bat sheet plays the pitch,
+        // then its field play when it had one.
+        return AnyView(PitchReplayCapsule { replay.open(event, allEvents) })
     }
     
     private func derivedGameTitle(from event: PitchEvent) -> String? {

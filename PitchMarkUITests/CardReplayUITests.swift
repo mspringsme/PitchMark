@@ -50,6 +50,39 @@ final class CardReplayUITests: XCTestCase {
         }
     }
 
+    /// 2026-12-01 (user): one Replay button. The sheet plays the pitch,
+    /// then - for a ball in play - the play on the field, with its own
+    /// replay. A card no longer has a separate Play button.
+    func testOneReplayPlaysThePitchThenThePlay() {
+        let chip = app.buttons["4 Seam"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 15))
+        chip.pickChip()
+        app.buttons["Strike Middle"].tap()
+        sleep(1)
+        app.buttons["Strike Middle"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["result.save"].waitForExistence(timeout: 8))
+        let sheet = app.scrollViews["result.scroll"]
+        app.otherElements["result.field"].tapField(at: CGVector(dx: 0.40, dy: 0.40), scrolling: sheet)
+        let out = app.buttons["Out"].firstMatch
+        for _ in 0..<6 where !out.isHittable { sheet.swipeDown(velocity: .slow) }
+        out.tap()
+        sheet.swipeDown(velocity: .fast)
+        app.buttons["result.save"].tap()
+        let confirm = app.buttons["Save"]
+        if confirm.waitForExistence(timeout: 5) { confirm.tap() }
+        XCTAssertTrue(app.buttons["result.save"].waitForNonExistence(timeout: 8), "saved")
+
+        let replay = app.buttons["Replay the pitch and the play"].firstMatch
+        showCards(replay)
+        XCTAssertTrue(replay.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["card.fieldReplay"].exists, "no separate Play button on a pitch card")
+        replay.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["replay.canvas"].waitForExistence(timeout: 8), "the replay sheet")
+        let field = app.descendants(matching: .any)["replay.fieldPlay"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8), "the play on the field, after the pitch")
+        XCTAssertTrue(app.buttons["replay.fieldReplay"].exists, "with its own replay")
+    }
+
     func testTheCardPlaysInlineAndOpensTheAtBats() {
         saveBall(first: true)
         let inline = app.descendants(matching: .any)["card.inlineReplay"]
@@ -64,9 +97,9 @@ final class CardReplayUITests: XCTestCase {
             saveBall(first: false)
         }
 
-        let replay = app.buttons["Pitch replay"].firstMatch
+        let replay = app.buttons["Replay the pitch and the play"].firstMatch
         showCards(replay)
-        XCTAssertTrue(replay.waitForExistence(timeout: 8), "the card's Pitch button")
+        XCTAssertTrue(replay.waitForExistence(timeout: 8), "the card's Replay button")
         replay.tap()
         XCTAssertTrue(app.descendants(matching: .any)["replay.canvas"].waitForExistence(timeout: 8), "the replay sheet")
         let atBats = app.descendants(matching: .any)["cardReplay.atBats"]

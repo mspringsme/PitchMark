@@ -116,6 +116,18 @@ final class FieldReplayTests: XCTestCase {
         }
     }
 
+    func testTheReplaySheetGetsAFieldPlayForEachPitchThatHadOne() {
+        let ball = pitch("Ball In", isBall: true)
+        let hit = pitch("Strike Middle", outcome: "1B", field: (0.5, 0.36),
+                        play: BasePlay(batterCredit: "1B", moves: [RunnerMove(runner: RunnerMove.batterKey, from: 0, to: 1)]))
+        let atBat = ReplayAtBat(id: "ab", pitches: [
+            ReplayPitch(id: ball.identity, location: ReplayLocation.all[0], result: .ball, resultText: "Ball", batterOnRight: true),
+            ReplayPitch(id: hit.identity, location: ReplayLocation.all[0], result: .inPlay, resultText: "Hit", batterOnRight: true)
+        ])
+        let plays = CardReplayRules.fieldPlays(for: [atBat], in: [ball, hit])
+        XCTAssertEqual(Set(plays.keys), [hit.identity], "the hit has a play; the ball doesn't")
+    }
+
     func testAStealHasAPlayWithEveryRunner() throws {
         let r1 = BaseRunner(id: "cell-1", label: "#1", hitterId: "h1")
         let r3 = BaseRunner(id: "cell-3", label: "#3", hitterId: "h3")

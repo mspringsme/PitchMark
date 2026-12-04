@@ -80,6 +80,16 @@ struct TeamRosterView: View {
     /// row lists exactly these.
     @State private var statsTeams: [Team] = []
 
+    // A team you joined (2026-12-01, JoinedTeam.swift): the creator's games
+    // for it, and each player's stats from them. View only.
+    @State private var joinedGames: [Game] = []
+    @State private var isLoadingJoinedGames = false
+    @State private var memberStatsPitcher: Pitcher? = nil
+    @State private var memberStatsHitter: Hitter? = nil
+    /// Which players are this parent's (TeamStatsBlend's My Players).
+    @ObservedObject private var myPlayersStore = MyPlayersStore.shared
+    @State private var showMyPlayers = false
+
     @State private var teamName: String = ""
     /// Mirrors `teamName`: the sheet's own copy, so an edit shows up here
     /// without waiting for the presenting list to reload.
@@ -115,6 +125,41 @@ struct TeamRosterView: View {
     private var isTeamOwner: Bool {
         guard let uid = authManager.user?.uid else { return false }
         return selection.team.createdByUid == uid
+    }
+
+    /// Set for a team you joined: where its games and pitches come from
+    /// (the creator's account). Nil for your own team - and signed out,
+    /// except the `-UITestJoinedTeam` demo.
+    private var joinedSource: TeamGamesSource? {
+        guard JoinedTeamDemo.isOn || (authManager.user != nil
+              && JoinedTeamRules.isViewer(team: selection.team, uid: authManager.user?.uid)) else { return nil }
+        return TeamGamesSource.joined(team: selection.team, coachGames: joinedGames, myGames: ownGames,
+                                      uid: authManager.user?.uid, roster: players,
+                                      myPlayerRowIds: myPlayersStore.ids(teamId: selection.team.id))
+    }
+
+    /// This account's own games - in the demo, the parent's tracked game.
+    private var ownGames: [Game] { JoinedTeamDemo.isOn ? JoinedTeamDemo.myGames : myGames }
+
+    /// The parent's own games for this joined team.
+    private var myTeamGames: [Game] { JoinedTeamRules.teamGames(ownGames, teamId: selection.team.id ?? "") }
+
+    /// The games the stats sheets read: for a joined team the creator's plus
+    /// the parent's that the coach didn't track; else this account's.
+    private var statsGames: [Game] {
+        joinedSource != nil ? TeamStatsBlend.statsGames(coach: joinedGames, mine: myTeamGames) : myGames
+    }
+
+    private var myPlayerNames: String {
+        let ids = myPlayersStore.ids(teamId: selection.team.id)
+        let names = players.filter { ids.contains($0.id ?? "") }.map(\.name)
+        return names.isEmpty ? "None picked" : names.joined(separator: ", ")
+    }
+
+    private var rosterPitcherNames: [String: String] {
+        var names: [String: String] = [:]
+        for player in players { if let id = player.pitcherId { names[id] = player.name } }
+        return names
     }
 
     /// Nothing here is ever deleted: a player taken off the roster is an
@@ -231,6 +276,32 @@ struct TeamRosterView: View {
                     .accessibilityIdentifier("team.schedule")
                 }
 
+                if let joinedSource {
+                    Section {
+                        Button {
+                            showMyPlayers = true
+                        } label: {
+                            HStack {
+                                Label("My Players", systemImage: "person.crop.circle.badge.checkmark")
+                                Spacer()
+                                Text(myPlayerNames)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .accessibilityIdentifier("joinedTeam.myPlayers")
+                    } footer: {
+                        Text("Games you track for this team count for your players on this phone. Only you see them.")
+                    }
+                    JoinedTeamGamesSection(team: selection.team,
+                                           games: (joinedGames + myTeamGames).sorted { $0.date > $1.date },
+                                           myGameIds: Set(myTeamGames.compactMap(\.id)),
+                                           note: joinedSource.blendNote,
+                                           source: joinedSource,
+                                           pitcherNames: rosterPitcherNames, isLoading: isLoadingJoinedGames)
+                }
+
                 TeamSponsorSection(team: selection.team, isTeamOwner: isTeamOwner, presentation: rosterExtras)
 
                 TeamTradingCardsSection(team: selection.team, presentation: rosterExtras)
@@ -285,6 +356,8 @@ struct TeamRosterView: View {
             authManager.loadPitchers { myPitchers = $0 }
             authManager.loadHitters { myHitters = $0 }
             authManager.loadGames { myGames = $0 }
+            loadJoinedGames()
+            myPlayersStore.load(uid: authManager.user?.uid)
             refreshPlayerDirectory()
         }
         .confirmationDialog(
@@ -357,12 +430,33 @@ struct TeamRosterView: View {
             editPlayerSheet(player)
         }
         .appSheet(isPresented: $showFieldingStats, chrome: .handle) {
-            TeamFieldingStatsView(team: selection.team, players: players, games: myGames)
+            TeamFieldingStatsView(team: selection.team, players: players, games: statsGames, gamesSource: joinedSource)
                 .environmentObject(authManager)
                 .fixedAppDynamicType()
         }
         .appSheet(isPresented: $showBattingStats, chrome: .handle) {
-            TeamBattingStatsView(team: selection.team, players: players, games: myGames)
+            TeamBattingStatsView(team: selection.team, players: players, games: statsGames, gamesSource: joinedSource)
+                .environmentObject(authManager)
+                .fixedAppDynamicType()
+        }
+        .appSheet(item: $memberStatsPitcher, chrome: .handle) { pitcher in
+            PitcherStatsSheetView(pitcher: pitcher, games: statsGames, ownerUserId: selection.team.createdByUid,
+                                  teams: [selection.team], gamesSource: joinedSource)
+                .environmentObject(authManager)
+                .fixedAppDynamicType()
+        }
+        .appSheet(item: $memberStatsHitter, chrome: .handle) { hitter in
+            HitterStatsView(hitter: hitter, games: statsGames, teams: [selection.team], gamesSource: joinedSource)
+                .environmentObject(authManager)
+                .fixedAppDynamicType()
+        }
+        .appSheet(isPresented: $showMyPlayers, chrome: .handle) {
+            MyPlayersSheet(teamName: selection.team.name, players: activePlayers,
+                           selected: myPlayersStore.ids(teamId: selection.team.id)) { ids in
+                if let teamId = selection.team.id {
+                    myPlayersStore.set(ids, teamId: teamId, uid: authManager.user?.uid)
+                }
+            }
                 .environmentObject(authManager)
                 .fixedAppDynamicType()
         }
@@ -455,6 +549,25 @@ struct TeamRosterView: View {
             }
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 unarchivePlayerAction(player)
+            }
+        } else if joinedSource != nil {
+            // A team you joined: view only, with the player's stats from
+            // the team's games.
+            HStack(spacing: 8) {
+                label.frame(maxWidth: .infinity, alignment: .leading)
+                if let pitcherId = player.pitcherId {
+                    statsButton("Pitching") {
+                        memberStatsPitcher = Pitcher(id: pitcherId, name: player.name, templateId: nil,
+                                                     ownerUid: selection.team.createdByUid, sharedWith: [], claimedByUid: nil)
+                    }
+                    .accessibilityIdentifier("joinedTeam.pitching")
+                }
+                if let hitterId = player.hitterId {
+                    statsButton("Hit & Field") {
+                        memberStatsHitter = Hitter(id: hitterId, name: player.name, ownerUid: selection.team.createdByUid)
+                    }
+                    .accessibilityIdentifier("joinedTeam.hitting")
+                }
             }
         } else {
             HStack(spacing: 8) {
@@ -646,13 +759,31 @@ struct TeamRosterView: View {
         }
     }
 
+    private func loadJoinedGames() {
+        guard joinedSource != nil, let teamId = selection.team.id else { return }
+        if JoinedTeamDemo.isOn {
+            joinedGames = JoinedTeamDemo.games
+            return
+        }
+        isLoadingJoinedGames = true
+        authManager.loadJoinedTeamGames(ownerUid: selection.team.createdByUid, teamId: teamId) { games in
+            joinedGames = games
+            isLoadingJoinedGames = false
+        }
+    }
+
     private func refreshPlayers() {
         guard let teamId = selection.team.id else { return }
+        if JoinedTeamDemo.isOn {
+            players = JoinedTeamDemo.players
+            return
+        }
         authManager.loadTeamPlayers(teamId: teamId) { loaded in
             players = loaded
             // Self-healing backfill for anyone created before every player
             // always got both links - silent, no designation step needed.
-            for player in loaded where player.pitcherId == nil || player.hitterId == nil {
+            // The creator's job: a member can't write the roster.
+            for player in loaded where isTeamOwner && (player.pitcherId == nil || player.hitterId == nil) {
                 authManager.ensureTeamPlayerHasPitcherAndHitter(teamId: teamId, teamPlayer: player) { updated in
                     if let idx = players.firstIndex(where: { $0.id == updated.id }) {
                         players[idx] = updated

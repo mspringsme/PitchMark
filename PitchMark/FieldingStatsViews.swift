@@ -16,7 +16,13 @@ import FirebaseAuth
 
 enum FieldingEventsLoader {
     /// Every pitch of `games` (this account's), merged.
-    static func load(games: [Game], authManager: AuthManager, completion: @escaping ([PitchEvent]) -> Void) {
+    static func load(games: [Game], authManager: AuthManager, source: TeamGamesSource? = nil,
+                     completion: @escaping ([PitchEvent]) -> Void) {
+        // A team you joined: the creator's games (JoinedTeam.swift).
+        if let source {
+            source.pitchEvents(gameIds: games.compactMap(\.id), authManager: authManager, completion: completion)
+            return
+        }
         guard let uid = authManager.user?.uid else {
             completion([])
             return
@@ -178,11 +184,15 @@ struct TeamFieldingStatsView: View {
     let team: Team
     let players: [TeamPlayer]
     let games: [Game]
+    /// A team you joined: its games are the creator's (JoinedTeam.swift).
+    var gamesSource: TeamGamesSource? = nil
 
     @EnvironmentObject var authManager: AuthManager
     @Environment(\.dismiss) private var dismiss
 
     @State private var events: [PitchEvent] = []
+    /// A parent's own line for their child (TeamStatsBlend).
+    @State private var childOnlyEvents: [PitchEvent] = []
     @State private var isLoading = false
     /// nil = all positions.
     @State private var position: String? = nil
@@ -196,7 +206,8 @@ struct TeamFieldingStatsView: View {
 
     private var ledger: FieldingLedger {
         let teamIds: Set<String> = team.id.map { [$0] } ?? []
-        return FieldingLedger(events: FieldingLedger.events(events, fieldingFor: teamIds))
+        return FieldingLedger(events: FieldingLedger.events(events, fieldingFor: teamIds),
+                              childOnly: FieldingLedger.events(childOnlyEvents, fieldingFor: teamIds))
     }
 
     var body: some View {
@@ -240,7 +251,10 @@ struct TeamFieldingStatsView: View {
                         FieldingStatsKey()
                             .padding(.horizontal)
 
-                        Text("From games tracked on this account, minus archived games you left out of stats. Only pitches saved with positions set count.")
+                        Text(gamesSource == nil
+                             ? "From games tracked on this account, minus archived games you left out of stats. Only pitches saved with positions set count."
+                             : "From the games the coach tracked for this team. Only pitches saved with positions set count."
+                               + (gamesSource?.blendNote.map { " " + $0 + " Team totals are the coach's." } ?? ""))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal)
@@ -291,7 +305,15 @@ struct TeamFieldingStatsView: View {
 
     private func load() {
         isLoading = true
-        FieldingEventsLoader.load(games: teamGames, authManager: authManager) { loaded in
+        if let gamesSource {
+            gamesSource.fieldingEvents(gameIds: teamGames.compactMap(\.id), authManager: authManager) { fielding in
+                events = fielding.shared
+                childOnlyEvents = fielding.childOnly
+                isLoading = false
+            }
+            return
+        }
+        FieldingEventsLoader.load(games: teamGames, authManager: authManager, source: gamesSource) { loaded in
             events = loaded
             isLoading = false
         }

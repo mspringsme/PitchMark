@@ -116,7 +116,10 @@ extension GameFeedEvent {
 
 /// A follower of a team, or of one feed.
 struct FeedFollower: Identifiable, Equatable {
-    var id: String { uid }
+    /// Team + follower: one account follows many teams, so the uid alone
+    /// gave every Following row the same identity and stale rows stuck
+    /// (2026-12-03).
+    var id: String { "\(teamId ?? "")|\(uid)" }
     var uid: String
     var name: String
     var approved: Bool
@@ -128,6 +131,9 @@ enum TeamJoinOutcome {
     case member(Team)
     /// Joined as a follower; the coach still has to approve.
     case followerPending(teamName: String)
+    /// Asked to join as a family; the coach still has to approve
+    /// (JoinRequests.swift, 2026-12-02).
+    case familyPending(teamName: String)
 }
 
 enum GameFeedIds {
@@ -224,6 +230,18 @@ final class GameFeedService {
             if let error { return completion(.failure(error)) }
             let data = snap?.data() ?? [:]
             let roles = data["roles"] as? [String] ?? []
+            // A family code asks; the coach approves (JoinRequests).
+            if JoinRequestRules.asksToJoin(roles: roles, multiUse: data["multiUse"] as? Bool ?? false),
+               let teamId = data["teamId"] as? String {
+                if let expiresAt = (data["expiresAt"] as? Timestamp)?.dateValue(), expiresAt <= Date() {
+                    return completion(.failure(NSError(domain: "Invite", code: 410,
+                        userInfo: [NSLocalizedDescriptionKey: "This link has expired. Ask the coach for a new one."])))
+                }
+                authManager.requestToJoinTeam(teamId: teamId, teamName: data["teamName"] as? String, token: token) { result in
+                    completion(result.map { .familyPending(teamName: $0) })
+                }
+                return
+            }
             guard roles == [TeamRole.follower.rawValue], let teamId = data["teamId"] as? String else {
                 authManager.redeemTeamInviteToken(token) { result in
                     completion(result.map { .member($0) })

@@ -62,6 +62,17 @@ enum CardReplayRules {
         feedEvent(for: event, in: all).flatMap(PlayAnimationPlan.make(for:))
     }
 
+    /// The field plays of every pitch in these at-bats, by pitch id - what
+    /// the replay sheet runs after each pitch (2026-12-01).
+    static func fieldPlays(for atBats: [ReplayAtBat], in all: [PitchEvent]) -> [String: PlayAnimationPlan] {
+        let ids = Set(atBats.flatMap { $0.pitches.map(\.id) })
+        var plays: [String: PlayAnimationPlan] = [:]
+        for event in all where ids.contains(event.identity) {
+            if let plan = fieldPlan(for: event, in: all) { plays[event.identity] = plan }
+        }
+        return plays
+    }
+
     /// A base-running card's animation, built from the feed's own runner
     /// event so it plays what a follower sees.
     static func fieldPlan(for runner: RunnerEvent) -> PlayAnimationPlan? {
@@ -119,13 +130,17 @@ struct CoachAtBatReplaySheet: View {
     let atBats: [ReplayAtBat]
     let startIndex: Int
     let startPitchId: String?
+    /// Each pitch's field play (CardReplayRules.fieldPlan), by pitch id.
+    var fieldPlays: [String: PlayAnimationPlan] = [:]
     @State private var index: Int
 
-    init(title: String, atBats: [ReplayAtBat], startIndex: Int, startPitchId: String?) {
+    init(title: String, atBats: [ReplayAtBat], startIndex: Int, startPitchId: String?,
+         fieldPlays: [String: PlayAnimationPlan] = [:]) {
         self.title = title
         self.atBats = atBats
         self.startIndex = startIndex
         self.startPitchId = startPitchId
+        self.fieldPlays = fieldPlays
         _index = State(initialValue: startIndex)
     }
 
@@ -144,7 +159,8 @@ struct CoachAtBatReplaySheet: View {
             }
             if atBats.indices.contains(index) {
                 PitchReplayView(title: title, atBat: atBats[index],
-                                startPitchId: index == startIndex ? startPitchId : nil)
+                                startPitchId: index == startIndex ? startPitchId : nil,
+                                fieldPlays: fieldPlays)
                     .id(atBats[index].id)
             }
         }
@@ -168,7 +184,8 @@ struct CardReplayPresenter: ViewModifier {
                     guard let found = CardReplayRules.atBats(for: event, in: all) else { return }
                     request = PitchReplayRequestAll(title: CardReplayRules.title(for: event),
                                                     atBats: found.atBats, index: found.index,
-                                                    pitchId: event.identity)
+                                                    pitchId: event.identity,
+                                                    fieldPlays: CardReplayRules.fieldPlays(for: found.atBats, in: all))
                 },
                 inline: { event, all, done in
                     let parts = CardReplayRules.inline(for: event, in: all)
@@ -177,14 +194,7 @@ struct CardReplayPresenter: ViewModifier {
                 },
                 finished: { event in
                     if autoPlayId == event.identity { autoPlayId = nil }
-                },
-                field: { event, all, done in
-                    guard let plan = CardReplayRules.fieldPlan(for: event, in: all) else { return nil }
-                    return AnyView(PlayAnimationView(plan: plan, onFinish: done)
-                        .frame(height: 190)
-                        .clipShape(RoundedRectangle(cornerRadius: 10)))
-                },
-                hasField: { event, all in CardReplayRules.fieldPlan(for: event, in: all) != nil }
+                }
             ))
             .environment(\.runnerCardReplay, RunnerCardReplay(
                 field: { runner, done in
@@ -196,7 +206,8 @@ struct CardReplayPresenter: ViewModifier {
                 hasField: { CardReplayRules.fieldPlan(for: $0) != nil }
             ))
             .appSheet(item: $request) { r in
-                CoachAtBatReplaySheet(title: r.title, atBats: r.atBats, startIndex: r.index, startPitchId: r.pitchId)
+                CoachAtBatReplaySheet(title: r.title, atBats: r.atBats, startIndex: r.index, startPitchId: r.pitchId,
+                                      fieldPlays: r.fieldPlays)
             }
     }
 }
@@ -207,4 +218,5 @@ struct PitchReplayRequestAll: Identifiable {
     let atBats: [ReplayAtBat]
     let index: Int
     let pitchId: String?
+    var fieldPlays: [String: PlayAnimationPlan] = [:]
 }

@@ -100,9 +100,11 @@ enum TrackerKeyRules {
         noKey || mode == .scout
     }
 
-    /// The "No key for this pitcher" reminder is for calling pitches.
-    static func showsKeyReminder(mode: TrackingMode) -> Bool {
-        mode == .coach
+    /// The "No key for this pitcher" reminder is for calling pitches - and
+    /// never in a game for a team you joined, which is Track Game only
+    /// (2026-12-02: it showed as the family's game opened).
+    static func showsKeyReminder(mode: TrackingMode, joinedTeamGame: Bool = false) -> Bool {
+        mode == .coach && !joinedTeamGame
     }
 
     /// Whether entering a game starts on No Key: the coach does; a live

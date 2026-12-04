@@ -33,8 +33,9 @@ final class LastLiveCardTests: XCTestCase {
     }
 
     private func state(_ games: [Game], open: String? = nil, uid: String? = "coach-1",
-                       load: LastLiveCard.Load = .confirmed) -> LastLiveCard.State {
-        LastLiveCard.state(games: games, openGameId: open, uid: uid, load: load, now: now)
+                       load: LastLiveCard.Load = .confirmed,
+                       scheduled: [LastLiveCard.ScheduledFinal] = []) -> LastLiveCard.State {
+        LastLiveCard.state(games: games, openGameId: open, uid: uid, load: load, now: now, scheduledFinals: scheduled)
     }
 
     // MARK: Priority
@@ -159,6 +160,43 @@ final class LastLiveCardTests: XCTestCase {
                        "the old account's list, before it's replaced, is ignored")
         XCTAssertEqual(state([], uid: "coach-9", load: .notStarted), .loading,
                        "after the reset the new account's list is awaited, not 'No games yet'")
+    }
+
+    // MARK: Finals entered on the schedule (2026-12-01)
+
+    private func scheduledFinal(_ id: String, _ ours: Int, _ theirs: Int, date: Date, entered: Date? = nil)
+        -> LastLiveCard.ScheduledFinal {
+        LastLiveCard.ScheduledFinal(id: id, opponent: "Storm", final: FinalScore(ours: ours, theirs: theirs),
+                                    date: date, finalizedAt: entered)
+    }
+
+    func testAFinalOnTheScheduleIsLastWhenNothingWasTracked() {
+        let state = LastLiveCard.state(games: [], openGameId: nil, uid: me, load: .confirmed, now: now,
+                                       scheduledFinals: [scheduledFinal("s", 4, 1, date: ago(1500))])
+        XCTAssertEqual(state, .last(.init(gameId: "s", opponent: "Storm", us: 4, them: 1, date: ago(1500),
+                                          result: .win, isScheduled: true)))
+    }
+
+    func testTheMoreRecentOfATrackedGameAndAScheduleFinalIsLast() {
+        let tracked = game("t", us: 2, them: 3, date: ago(3000), moved: ago(2900))
+        let newer = scheduledFinal("s", 4, 1, date: ago(1500), entered: ago(1400))
+        guard case .last(let a) = state([tracked], uid: me, load: .confirmed, scheduled: [newer]) else { return XCTFail() }
+        XCTAssertEqual(a.gameId, "s")
+        let older = scheduledFinal("s", 4, 1, date: ago(5000), entered: ago(4900))
+        guard case .last(let b) = state([tracked], uid: me, load: .confirmed, scheduled: [older]) else { return XCTFail() }
+        XCTAssertEqual(b.gameId, "t")
+        XCTAssertFalse(b.isScheduled)
+    }
+
+    func testLiveBeatsAScheduleFinalAndAFutureOneNeverCounts() {
+        let playing = game("now", us: 1, moved: ago(5), startedAt: ago(30))
+        guard case .live = state([playing], open: "now", uid: me, load: .confirmed,
+                                 scheduled: [scheduledFinal("s", 9, 0, date: ago(100), entered: ago(1))]) else {
+            return XCTFail("LIVE first")
+        }
+        XCTAssertEqual(state([], uid: me, load: .confirmed,
+                             scheduled: [scheduledFinal("f", 1, 0, date: now.addingTimeInterval(86_400))]), .empty,
+                       "a game that hasn't happened yet")
     }
 
     // MARK: Start time and the timer

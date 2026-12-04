@@ -6,7 +6,7 @@
 //
 //  Home's Players section (SettingsView) grew the real one - avatar +
 //  name/jersey caption, the team it comes from with its designation stamp,
-//  "Bats only"/"Archived" flags, a Pitchers/All scope toggle and a
+//  "Archived" flag, a Pitchers/All scope toggle and a
 //  team/age-group/division filter. Two other places then listed the same
 //  people as bare names with none of that context: the pitcher picker when
 //  you enter a game, and "Link Existing Player" on a team roster. Picking
@@ -137,6 +137,13 @@ struct PlayerDirectoryFilter: Equatable {
 
     var isActive: Bool {
         !teamIds.isEmpty || !ageGroups.isEmpty || !divisions.isEmpty || showArchived
+    }
+
+    /// Home's Players starts on My Teams (2026-12-03, user's call): your
+    /// own teams under My Teams and the ones you joined - not opponents.
+    /// No teams yet = no filter (everyone).
+    static func myTeams(mine: Set<String>, joined: Set<String>) -> PlayerDirectoryFilter {
+        PlayerDirectoryFilter(teamIds: mine.union(joined))
     }
 
     mutating func clear() {
@@ -477,6 +484,12 @@ struct PlayerDirectoryRowView<Accessory: View>: View {
     var largeText: Bool = false
     @ViewBuilder var accessory: () -> Accessory
 
+    /// "Reds Family" - a player on a team someone else coaches.
+    static func familyBadgeText(_ teamName: String?) -> String {
+        let name = teamName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? "Family" : "\(name) Family"
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             VStack(spacing: 4) {
@@ -509,18 +522,16 @@ struct PlayerDirectoryRowView<Accessory: View>: View {
                         .dynamicTypeSize(largeText ? .xLarge : .medium)
                 }
 
-                if !row.isPitcher {
-                    Text("Bats only")
-                        .font(largeText ? .subheadline : .caption2)
-                        .foregroundStyle(.secondary)
-                }
+                // No "Bats only" caption (2026-12-03, user's call).
                 if isArchived {
                     Text("Archived")
                         .font(largeText ? .subheadline.weight(.semibold) : .caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
                 if isOtherCoachesPlayer {
-                    Label("Another coach's team", systemImage: "lock.fill")
+                    // A team you're on as a family, not its coach
+                    // (2026-12-03: was a lock, "Another coach's team").
+                    Label(Self.familyBadgeText(row.teams.first?.name), systemImage: "person.3.sequence.fill")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .labelStyle(.titleAndIcon)

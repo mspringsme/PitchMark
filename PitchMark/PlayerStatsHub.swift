@@ -51,13 +51,18 @@ struct PlayerStatsHub: View {
     let portraitPitcher: Pitcher?
     let onSavePortrait: (UIImage, Pitcher) -> Void
     let moments: AnyView
+    /// A player on a team you joined: stats from the coach's games for it
+    /// (JoinedTeam.swift).
+    var gamesSource: TeamGamesSource? = nil
 
     @State private var side: PlayerStatsHubRules.Side
     @Environment(\.dismiss) private var dismiss
 
     init(name: String, pitcher: Pitcher?, hitter: Hitter?, pitcherIds: [String], hitterIds: [String],
          games: [Game], teams: [Team], actions: AnyView, roster: AnyView, portraitPitcher: Pitcher?,
-         onSavePortrait: @escaping (UIImage, Pitcher) -> Void, moments: AnyView) {
+         onSavePortrait: @escaping (UIImage, Pitcher) -> Void, moments: AnyView,
+         gamesSource: TeamGamesSource? = nil) {
+        self.gamesSource = gamesSource
         self.name = name
         self.pitcher = pitcher
         self.hitter = hitter
@@ -130,14 +135,16 @@ struct PlayerStatsHub: View {
 
             switch (side, pitcher, hitter) {
             case (.pitching, let pitcher?, _):
-                PitcherStatsSheetView(pitcher: pitcher, combinedPitcherIds: pitcherIds, games: games, teams: teams,
-                                      portrait: portraitRow, showsTopBar: false)
+                PitcherStatsSheetView(pitcher: pitcher, combinedPitcherIds: pitcherIds, games: games,
+                                      ownerUserId: gamesSource?.ownerUid, teams: teams,
+                                      portrait: portraitRow, showsTopBar: false, gamesSource: gamesSource)
             case (_, _, let hitter?):
                 HitterStatsView(hitter: hitter, combinedHitterIds: hitterIds, games: games, teams: teams,
-                                portrait: portraitRow, showsTopBar: false)
+                                portrait: portraitRow, showsTopBar: false, gamesSource: gamesSource)
             case (_, let pitcher?, nil):
-                PitcherStatsSheetView(pitcher: pitcher, combinedPitcherIds: pitcherIds, games: games, teams: teams,
-                                      portrait: portraitRow, showsTopBar: false)
+                PitcherStatsSheetView(pitcher: pitcher, combinedPitcherIds: pitcherIds, games: games,
+                                      ownerUserId: gamesSource?.ownerUid, teams: teams,
+                                      portrait: portraitRow, showsTopBar: false, gamesSource: gamesSource)
             default:
                 VStack(spacing: 8) {
                     portraitRow

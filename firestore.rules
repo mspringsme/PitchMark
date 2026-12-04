@@ -352,20 +352,46 @@ service cloud.firestore {
         // creator's Team Members list (2026-11-22) - nobody else's.
         allow list: if signedIn() && isTeamCreator();
 
-        // Only yourself, and only as the team's creator, with a team invite
-        // you have just redeemed, or with the team's family code - with no
-        // role the invite didn't grant. Knowing a team's id is not enough.
+        // Only yourself, as the team's creator or with a team invite you
+        // have just redeemed (a Scheduler's single-use link) - with no role
+        // the invite didn't grant. Knowing a team's id is not enough.
+        // A family code no longer joins directly (2026-12-02, user's call):
+        // it asks (joinRequests below) and the creator adds the member.
         allow create: if signedIn() && memberUid == uid() && request.resource.data.uid == uid()
           && !request.resource.data.roles.hasAny(['follower'])
           && (isTeamCreator()
-              || redeemedTeamInvite(request.resource.data)
-              || joinedWithFamilyCode(request.resource.data));
+              || redeemedTeamInvite(request.resource.data));
+        // The creator approving a family's request: only someone who asked,
+        // with no more than the Family role they asked for.
+        allow create: if signedIn() && isTeamCreator()
+          && request.resource.data.uid == memberUid
+          && exists(/databases/$(database)/documents/teams/$(teamId)/joinRequests/$(memberUid))
+          && request.resource.data.roles.hasOnly(['parent'])
+          && request.resource.data.roles.hasOnly(
+               get(/databases/$(database)/documents/teams/$(teamId)/joinRequests/$(memberUid)).data.roles);
         allow update: if signedIn() && isTeamCreator();
         // A member can remove their own membership (Leave Team) without
         // needing the creator to do it for them; the creator can still
         // remove anyone's. Split from `update` on purpose - role changes
         // stay creator-only, only self-removal is opened up.
         allow delete: if signedIn() && (isTeamCreator() || memberUid == uid());
+      }
+
+      // JOIN REQUESTS (2026-12-02, user's call: family joiners are
+      // confirmed by the coach). A family code makes a request, never a
+      // membership; the creator approves (adds the member, above) or
+      // declines (deletes it); the family can cancel. A request opens
+      // nothing - it isn't a member doc.
+      match /joinRequests/{requesterUid} {
+        allow get: if signedIn() && (requesterUid == uid() || isTeamCreator());
+        allow list: if signedIn() && isTeamCreator();
+        allow create: if signedIn() && requesterUid == uid()
+          && request.resource.data.keys().hasOnly(["uid", "name", "teamName", "roles", "inviteToken", "requestedAt"])
+          && request.resource.data.uid == uid()
+          && joinedWithFamilyCode(request.resource.data)
+          && !exists(/databases/$(database)/documents/teams/$(teamId)/members/$(uid()));
+        allow update: if false;
+        allow delete: if signedIn() && (isTeamCreator() || requesterUid == uid());
       }
 
       // TEAM FOLLOWERS (2026-11-24): off-site followers of the team's game
@@ -946,6 +972,27 @@ service cloud.firestore {
       // Owner full access
       allow get, list, create, update, delete: if signedIn() && uid() == ownerUid;
 
+      // JOINED TEAM VIEW (2026-12-01, user: an invited member sees the
+      // team as their own - view only, the creator's games). A member of
+      // the game's team (either side) reads it when the game's owner
+      // created that team. Read only; career records stay owner-only.
+      function teamMemberOfOwnersTeam(teamId) {
+        return teamId is string && teamId != ""
+          && exists(/databases/$(database)/documents/teams/$(teamId)/members/$(uid()))
+          && get(/databases/$(database)/documents/teams/$(teamId)).data.createdByUid == ownerUid;
+      }
+      function joinedTeamViewer(data) {
+        return signedIn() && (
+          teamMemberOfOwnersTeam(data.get("teamId", ""))
+          || teamMemberOfOwnersTeam(data.get("awayTeamId", ""))
+        );
+      }
+      function joinedTeamViewerOfThisGame() {
+        let game = /databases/$(database)/documents/users/$(ownerUid)/games/$(gameId);
+        return exists(game) && joinedTeamViewer(get(game).data);
+      }
+      allow get, list: if joinedTeamViewer(resource.data);
+
       // Participant can GET this specific game doc during active session (no list)
       allow get: if isActiveParticipantForThisGame();
       allow list: if false;
@@ -953,6 +1000,7 @@ service cloud.firestore {
       match /pitchEvents/{eventId} {
         allow get, list: if signedIn() && uid() == ownerUid;
         allow get, list: if isActiveParticipantForThisGame();
+        allow get, list: if joinedTeamViewerOfThisGame();
 
         allow create: if (isActiveParticipantForThisGame() || isActiveParticipantByLiveId())
           && request.resource.data.createdByUid == uid();
@@ -965,6 +1013,7 @@ service cloud.firestore {
       match /runnerEvents/{eventId} {
         allow get, list: if signedIn() && uid() == ownerUid;
         allow get, list: if isActiveParticipantForThisGame();
+        allow get, list: if joinedTeamViewerOfThisGame();
 
         allow create: if (isActiveParticipantForThisGame() || isActiveParticipantByLiveId())
           && request.resource.data.createdByUid == uid();
@@ -1075,6 +1124,11 @@ service cloud.firestore {
 
     // A follower's own teams: teams/*/followers where uid == me.
     match /{path=**}/followers/{followerUid} {
+      allow list: if signedIn() && resource.data.uid == uid();
+    }
+
+    // A family's own waiting requests across teams (Home's Teams list).
+    match /{path=**}/joinRequests/{requesterUid} {
       allow list: if signedIn() && resource.data.uid == uid();
     }
 

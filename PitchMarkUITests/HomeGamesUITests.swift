@@ -74,6 +74,11 @@ final class HomeGamesUITests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
         XCTAssertTrue(app.buttons["teams.joinTeam"].waitForExistence(timeout: 5), "Join a Team is with Teams now")
+        add.tap()   // close the card: Join a Team is also a row of its own (2026-12-02)
+        let joinRow = app.buttons["teams.joinTeamRow"]
+        for _ in 0..<6 where !joinRow.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(joinRow.waitForExistence(timeout: 5), "Join a Team in plain sight")
+        for _ in 0..<6 { app.swipeDown(velocity: .fast) }
 
         let mine = app.staticTexts["teams.group.My Teams"]
         let opponents = app.staticTexts["teams.group.Opponents"]

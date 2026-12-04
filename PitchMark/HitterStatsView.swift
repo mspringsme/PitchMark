@@ -45,6 +45,9 @@ struct HitterStatsView: View {
     /// False inside the player sheet: no "Player Stats" title or Done -
     /// the sheet has its own Done above the actions (2026-11-30).
     var showsTopBar: Bool = true
+    /// A team you joined: everything comes from the creator's games for
+    /// it, not the career record (JoinedTeam.swift).
+    var gamesSource: TeamGamesSource? = nil
 
     @EnvironmentObject var authManager: AuthManager
     @Environment(\.dismiss) private var dismiss
@@ -57,6 +60,9 @@ struct HitterStatsView: View {
     /// Every pitch of the games this player's teams played (FieldingStatsViews),
     /// for the Fielding section - fielding is on the other team's pitches.
     @State private var gameEvents: [PitchEvent] = []
+    /// A parent's own line for their child from games they also tracked
+    /// (TeamStatsBlend) - in the child's fielding, never the team's.
+    @State private var childFieldingEvents: [PitchEvent] = []
     @State private var isLoadingFielding = false
     @State private var dateFilter: DateRangeFilter = .all
     @State private var selectedTeamIds: Set<String> = []
@@ -105,7 +111,7 @@ struct HitterStatsView: View {
     }
 
     private var fieldingLedger: FieldingLedger {
-        FieldingLedger(events: statsFilter.pitches(gameEvents))
+        FieldingLedger(events: statsFilter.pitches(gameEvents), childOnly: statsFilter.pitches(childFieldingEvents))
     }
 
     private var statLine: HittingStatLine {
@@ -255,7 +261,15 @@ struct HitterStatsView: View {
         let teamIds = Set(teams.compactMap(\.id))
         let relevant = teamIds.isEmpty ? games : games.filter { TeamFilterChips.game($0, belongsTo: teamIds) }
         isLoadingFielding = true
-        FieldingEventsLoader.load(games: relevant, authManager: authManager) { events in
+        if let gamesSource {
+            gamesSource.fieldingEvents(gameIds: relevant.compactMap(\.id), authManager: authManager) { fielding in
+                gameEvents = fielding.shared
+                childFieldingEvents = fielding.childOnly
+                isLoadingFielding = false
+            }
+            return
+        }
+        FieldingEventsLoader.load(games: relevant, authManager: authManager, source: gamesSource) { events in
             gameEvents = events
             isLoadingFielding = false
         }
@@ -265,6 +279,27 @@ struct HitterStatsView: View {
         guard let hitterId = hitter.id else { return }
         let hitterIds = combinedHitterIds.contains(hitterId) ? combinedHitterIds : [hitterId]
         isLoading = true
+        if let gamesSource {
+            let ids = Set(hitterIds)
+            let gameIds = games.compactMap(\.id)
+            let group = DispatchGroup()
+            group.enter()
+            gamesSource.runnerEvents(gameIds: gameIds) { events in
+                self.allRunnerEvents = events
+                group.leave()
+            }
+            var batted: [PitchEvent] = []
+            group.enter()
+            gamesSource.pitchEvents(gameIds: gameIds, authManager: authManager) { events in
+                batted = JoinedTeamRules.batted(events, hitterIds: ids)
+                group.leave()
+            }
+            group.notify(queue: .main) {
+                self.allEvents = batted.sorted { $0.timestamp < $1.timestamp }
+                self.isLoading = false
+            }
+            return
+        }
         var collected: [PitchEvent] = []
         let group = DispatchGroup()
         group.enter()

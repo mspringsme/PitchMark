@@ -31,6 +31,10 @@ struct MomentFolder: Identifiable, Codable {
     /// second one on the next reel export. Nil/false for every ordinary,
     /// user-created folder.
     var isHighlightReelsFolder: Bool? = nil
+    /// 2026-12-04 - the one auto-created "Games" folder (ClipRecap.swift):
+    /// game clips file into a sub-folder per game. Found by this flag, not
+    /// the name, so a rename never makes a second one.
+    var isGamesFolder: Bool? = nil
 
     /// The Mixtapes folder shows as "Mixtapes" even where it was created
     /// as "Highlight Reels" (renamed 2026-11-15).
@@ -43,6 +47,9 @@ struct MomentBucket: Identifiable, Codable {
     @DocumentID var id: String?
     var name: String
     var createdAt: Date = Date()
+    /// 2026-12-04 - a Games folder's sub-folder is one game's; found by
+    /// this, never by name (a rename keeps it).
+    var gameId: String? = nil
 }
 
 // MARK: - AuthManager CRUD

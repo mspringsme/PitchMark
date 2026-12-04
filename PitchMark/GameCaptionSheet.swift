@@ -88,6 +88,12 @@ enum GameCaptionApplier {
                                 }
                                 authManager.updateMomentOverlays(momentId: momentId, overlays: overlays) { error in
                                     authManager.updateMomentFields(momentId: momentId, fields: fields) { _ in
+                                        // Game info added: file into Moments → Games
+                                        // when it isn't in a folder (ClipRecap).
+                                        if var tagged = fresh {
+                                            tagged.gameContext = context
+                                            authManager.fileGameMomentIfNeeded(tagged)
+                                        }
                                         refreshFadeIfNeeded(momentId: momentId, authManager: authManager) {
                                             completion(error)
                                         }

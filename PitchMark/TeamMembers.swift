@@ -16,6 +16,7 @@
 import SwiftUI
 import Combine
 import FirebaseAuth
+import FirebaseFirestore
 
 @MainActor
 final class TeamMembersModel: ObservableObject {
@@ -27,6 +28,9 @@ final class TeamMembersModel: ObservableObject {
     @Published var showResetDialog = false
     @Published var errorMessage: String? = nil
     @Published var showError = false
+    /// Families asking to join (JoinRequests, 2026-12-02).
+    @Published var requests: [TeamJoinRequest] = []
+    private var requestsListener: ListenerRegistration? = nil
 
     struct ShareItems: Identifiable {
         let id = UUID()
@@ -38,6 +42,27 @@ final class TeamMembersModel: ObservableObject {
     func start(team: Team, authManager: AuthManager) {
         self.team = team
         reload(authManager)
+        if requestsListener == nil, let teamId = team.id {
+            requestsListener = authManager.listenJoinRequests(teamId: teamId) { [weak self] list in
+                self?.requests = list
+            }
+        }
+    }
+
+    deinit { requestsListener?.remove() }
+
+    func approve(_ request: TeamJoinRequest, _ authManager: AuthManager) {
+        isWorking = true
+        authManager.approveJoinRequest(request) { [weak self] error in
+            self?.isWorking = false
+            if let error { self?.fail(error) } else { self?.reload(authManager) }
+        }
+    }
+
+    func decline(_ request: TeamJoinRequest, _ authManager: AuthManager) {
+        authManager.removeJoinRequest(teamId: request.teamId, uid: request.uid) { [weak self] error in
+            if let error { self?.fail(error) }
+        }
     }
 
     func reload(_ authManager: AuthManager) {
@@ -111,13 +136,13 @@ final class TeamMembersModel: ObservableObject {
 enum TeamInviteText {
     static func scheduler(team: String, token: String) -> String {
         "Help me run \(team)'s schedule in PitchMark: \(TeamAccessRules.inviteLink(token).absoluteString)\n"
-            + "Or in PitchMark: Tourney Info → Join a Team, code \(token). This link works once."
+            + "Or in PitchMark: Home → Teams → Have an invite? Join a Team, code \(token). This link works once."
     }
 
     static func families(team: String, token: String) -> String {
-        "See \(team)'s schedule in PitchMark - every tourney and game, kept up to date: "
+        "Join \(team) in PitchMark - the schedule, roster, games and stats: "
             + "\(TeamAccessRules.inviteLink(token).absoluteString)\n"
-            + "Or in PitchMark: Tourney Info → Join a Team, code \(token)."
+            + "Or in PitchMark: Home → Teams → Have an invite? Join a Team, code \(token)."
     }
 }
 
@@ -128,6 +153,27 @@ struct TeamMembersSection: View {
 
     var body: some View {
         Section {
+            // Families asking to join (2026-12-02): approve or decline.
+            ForEach(model.requests) { request in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(request.name)
+                        Text("Asking to join · Family")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                    Spacer()
+                    Button("Decline", role: .destructive) { model.decline(request, authManager) }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("team.request.decline")
+                    Button("Approve") { model.approve(request, authManager) }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.pitchMarkActiveGray)
+                        .disabled(model.isWorking)
+                        .accessibilityIdentifier("team.request.approve")
+                }
+                .accessibilityIdentifier("team.request")
+            }
             ForEach(model.members, id: \.uid) { member in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -156,7 +202,7 @@ struct TeamMembersSection: View {
             Button {
                 model.shareFamilyLink(authManager)
             } label: {
-                Label("Share Family Link", systemImage: "person.3")
+                Label("Invite Families (Family Link)", systemImage: "person.3")
             }
             .disabled(model.isWorking)
             .accessibilityIdentifier("team.familyLink")
@@ -169,7 +215,7 @@ struct TeamMembersSection: View {
         } header: {
             Text("Team Members")
         } footer: {
-            Text("Schedulers can add and change games in your team's tourneys. Families see the schedule. Removing someone ends their access right away.")
+            Text("Families ask to join with the Family link and you approve each one; then the team is under their My Teams with the schedule, roster, your games and stats - view only. Schedulers also add and change games. Followers (below) only see game results. Removing someone ends their access right away.")
         }
     }
 }

@@ -200,6 +200,8 @@ struct TeamBattingStatsView: View {
     let team: Team
     let players: [TeamPlayer]
     let games: [Game]
+    /// A team you joined: its games are the creator's (JoinedTeam.swift).
+    var gamesSource: TeamGamesSource? = nil
 
     @EnvironmentObject var authManager: AuthManager
     @Environment(\.dismiss) private var dismiss
@@ -287,7 +289,10 @@ struct TeamBattingStatsView: View {
                         BattingStatsKey()
                             .padding(.horizontal)
 
-                        Text("From games tracked on this account, minus archived games you left out of stats. Team includes batters entered only by jersey number.")
+                        Text(gamesSource == nil
+                             ? "From games tracked on this account, minus archived games you left out of stats. Team includes batters entered only by jersey number."
+                             : "From the games the coach tracked for this team. Team includes batters entered only by jersey number."
+                               + (gamesSource?.blendNote.map { " " + $0 } ?? ""))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal)
@@ -310,9 +315,20 @@ struct TeamBattingStatsView: View {
         isLoading = true
         let group = DispatchGroup()
         group.enter()
-        FieldingEventsLoader.load(games: teamGames, authManager: authManager) { loaded in
+        FieldingEventsLoader.load(games: teamGames, authManager: authManager, source: gamesSource) { loaded in
             events = loaded
             group.leave()
+        }
+        if let gamesSource {
+            // A joined team: the creator's games only - the players' own
+            // /hitters copies are the coach's (owner-only).
+            group.enter()
+            gamesSource.runnerEvents(gameIds: teamGames.compactMap(\.id)) { loaded in
+                runnerEvents = loaded
+                group.leave()
+            }
+            group.notify(queue: .main) { isLoading = false }
+            return
         }
         // Running from the team's games (every runner) plus the linked
         // players' own copies; duplicates are dropped by id.

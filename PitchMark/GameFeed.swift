@@ -561,3 +561,28 @@ enum GameFeedRules {
         return result
     }
 }
+
+
+/// The follower's side of feeds (2026-12-03): what Following lists, and a
+/// team's games split into recent and earlier.
+enum FollowingRules {
+    /// Followed teams, minus any this account is now on as a member (those
+    /// are under My Teams).
+    static func listed(_ followed: [FeedFollower], memberTeamIds: Set<String>) -> [FeedFollower] {
+        followed.filter { !memberTeamIds.contains($0.teamId ?? "") }
+            .sorted { ($0.teamName ?? "") < ($1.teamName ?? "") }
+    }
+
+    /// Games within the last `recentDays` (or upcoming) on top; older ones
+    /// fold under "Earlier games". No date = recent (a feed just started).
+    static let recentDays: Double = 3
+
+    static func split<T>(_ games: [T], startsAt: (T) -> Date?, now: Date) -> (recent: [T], earlier: [T]) {
+        let cutoff = now.addingTimeInterval(-recentDays * 86_400)
+        var recent: [T] = [], earlier: [T] = []
+        for game in games {
+            if let date = startsAt(game), date < cutoff { earlier.append(game) } else { recent.append(game) }
+        }
+        return (recent, earlier)
+    }
+}

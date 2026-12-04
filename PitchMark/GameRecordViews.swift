@@ -225,6 +225,40 @@ struct FinalScoreSheets: ViewModifier {
     }
 }
 
+/// "Remove from Schedule?" for a team's single game, at Home's root (a
+/// dialog on a row only takes taps inside the row - CLAUDE.md).
+struct ScheduleEntryRemovalDialog: ViewModifier {
+    @Binding var pending: TeamScheduledGame?
+    let onRemove: (TeamScheduledGame) -> Void
+    // The dialog sets its flag false before running an action, so it gets
+    // its own Bool and its own copy of the game (CLAUDE.md, Call Sheet).
+    @State private var showing = false
+    @State private var target: TeamScheduledGame? = nil
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: pending?.id) { _, id in
+                guard id != nil, let game = pending else { return }
+                target = game
+                showing = true
+                pending = nil
+            }
+            .appConfirmationDialog(
+                isPresented: $showing,
+                title: "Remove from Schedule?",
+                message: "For a game added by mistake. Families stop seeing it. If it was called off, Mark Canceled keeps it on the schedule instead.",
+                primaryTitle: "Remove",
+                primaryRole: .destructive,
+                primaryAction: {
+                    if let game = target { onRemove(game) }
+                    target = nil
+                },
+                secondaryTitle: "Cancel",
+                secondaryAction: { target = nil }
+            )
+    }
+}
+
 /// A past game at a glance: final score and result, the team's record
 /// after it, when and where, and what to do next.
 struct PastGameCard: View {
@@ -244,6 +278,8 @@ struct PastGameCard: View {
     /// Nil = this person can't enter a final here (a Family on a team game).
     var onFinalScore: (() -> Void)? = nil
     var onOpenGame: (() -> Void)? = nil
+    /// The game's summary (GameSummaryLoader), for a tracked game.
+    var summary: AnyView? = nil
 
     @Environment(\.dismiss) private var dismiss
 
@@ -292,6 +328,7 @@ struct PastGameCard: View {
                         .accessibilityIdentifier("pastGame.finalScore")
                     }
                 }
+                if let summary { summary }
                 Section {
                     row("When", date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().hour().minute()))
                     if let kindOrTourney { row("Type", kindOrTourney) }
@@ -323,6 +360,9 @@ struct PastGameCard: View {
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier("pastGame.card")
         }
+        // A summary's Replay (GameSummary) opens from here, the card's root.
+        .modifier(CardReplayPresenter(autoPlayId: .constant(nil)))
+        .modifier(GameClipPresenter())
     }
 
     private func row(_ label: String, _ value: String) -> some View {

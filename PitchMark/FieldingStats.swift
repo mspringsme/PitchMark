@@ -64,10 +64,21 @@ struct FieldingLedger: Equatable {
     }
 
     private(set) var counts: [Key: FieldingCounts] = [:]
+    /// A parent's own fielding line for their child, from the game they
+    /// tracked (TeamStatsBlend, 2026-12-02): counted in the child's line,
+    /// never in the team's totals (those stay the coach's).
+    private(set) var childCounts: [Key: FieldingCounts] = [:]
 
-    init(events: [PitchEvent]) {
+    init(events: [PitchEvent], childOnly: [PitchEvent] = []) {
         for event in events {
             record(event)
+        }
+        for event in childOnly {
+            var line = FieldingLedger(events: [])
+            line.record(event, onlyHeldPositions: true)
+            for (key, value) in line.counts {
+                childCounts[key] = (childCounts[key] ?? FieldingCounts()) + value
+            }
         }
     }
 
@@ -97,11 +108,14 @@ struct FieldingLedger: Equatable {
         return result
     }
 
-    private mutating func record(_ event: PitchEvent) {
+    /// `onlyHeldPositions`: credit only the positions in this pitch's
+    /// defense copy (a child-only copy holds just the child's spots).
+    private mutating func record(_ event: PitchEvent, onlyHeldPositions: Bool = false) {
         guard let defense = event.defense else { return }
         let holder = Dictionary(defense.map { ($0.position, $0.hitterId) }, uniquingKeysWith: { first, _ in first })
 
         for (position, credit) in Self.credits(for: event) {
+            if onlyHeldPositions && holder[position] == nil { continue }
             let key = Key(hitterId: holder[position] ?? nil, position: position)
             counts[key] = (counts[key] ?? FieldingCounts()) + credit
         }
@@ -117,7 +131,7 @@ struct FieldingLedger: Equatable {
     /// linked records are one person).
     func byPosition(hitterIds: Set<String>) -> [String: FieldingCounts] {
         var result: [String: FieldingCounts] = [:]
-        for (key, value) in counts {
+        for (key, value) in counts.merging(childCounts, uniquingKeysWith: +) {
             guard let id = key.hitterId, hitterIds.contains(id) else { continue }
             result[key.position] = (result[key.position] ?? FieldingCounts()) + value
         }

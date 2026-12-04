@@ -182,7 +182,13 @@ struct PitchReplayView: View {
     let atBat: ReplayAtBat?
     /// The pitch to play first; nil replays the whole at-bat.
     var startPitchId: String? = nil
+    /// Each pitch's field play (ball in play, runners), by pitch id - the
+    /// coach's cards (2026-12-01, user: one Replay plays both). When a
+    /// pitch with one finishes, its play runs under the pitch.
+    var fieldPlays: [String: PlayAnimationPlan] = [:]
     @StateObject private var player = PitchReplayPlayer()
+    @State private var fieldPitchId: String? = nil
+    @State private var fieldToken = UUID()
     /// The feed doesn't say which sport; each viewer picks once and it's
     /// remembered on this phone. Softball first - the pitch types are
     /// fastpitch.
@@ -204,6 +210,7 @@ struct PitchReplayView: View {
             VStack(alignment: .leading, spacing: 12) {
                 header
                 replayCanvas
+                fieldPlaySection
                 Text(player.status)
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
@@ -243,7 +250,44 @@ struct PitchReplayView: View {
             }
         }
         .onChange(of: reduceMotion) { _, v in player.reduceMotion = v }
+        // A pitch finished (lastDone set): its field play, when it has one.
+        .onChange(of: player.lastDone) { _, done in
+            guard done != nil, let i = player.selected, player.pitches.indices.contains(i) else { return }
+            let id = player.pitches[i].id
+            if fieldPlays[id] != nil {
+                fieldPitchId = id
+                fieldToken = UUID()
+            }
+        }
         .onDisappear { player.stop() }
+    }
+
+    /// The play on the field after a pitch that had one, with its own
+    /// replay.
+    @ViewBuilder
+    private var fieldPlaySection: some View {
+        if let id = fieldPitchId, let plan = fieldPlays[id] {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("The play").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Button {
+                        fieldToken = UUID()
+                    } label: {
+                        Label("Replay play", systemImage: "arrow.counterclockwise")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(Color.pitchMarkActiveGray)
+                    .accessibilityIdentifier("replay.fieldReplay")
+                }
+                PlayAnimationView(plan: plan)
+                    .id(fieldToken)
+                    .frame(height: 220)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityIdentifier("replay.fieldPlay")
+            }
+        }
     }
 
     private var header: some View {

@@ -565,6 +565,13 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     
     @State private var myTeams: [(team: Team, membership: TeamMembership)] = []
+    /// Teams you were invited to (Scheduler / Family) - under My Teams.
+    @State private var joinedTeamEntries: [(team: Team, membership: TeamMembership)] = []
+    /// Their rosters, for the Players list (view only).
+    @State private var joinedRosterEntries: [PlayerRosterEntry] = []
+    /// Teams this account asked to join, waiting for the coach.
+    @State private var waitingJoinRequests: [TeamJoinRequest] = []
+    @ObservedObject private var joinRequestBadges = JoinRequestBadges.shared
     @State private var selectedTeamEntry: TeamEntrySelection? = nil
     @State private var newTeamNameForHome: String = ""
     // Creating a team is an inline form now (same shape as the Games
@@ -589,6 +596,9 @@ struct SettingsView: View {
     /// records a Link Profiles link attached through the Player doc alone.
     @State private var myPlayers: [Player] = []
     @State private var playerFilter = PlayerDirectoryFilter()
+    /// Set once the coach changes the Players filter - then Home stops
+    /// putting it back on My Teams (this session).
+    @State private var playerFilterTouched = false
     @State private var rosterEntries: [PlayerRosterEntry] = []
     @State private var myHitters: [Hitter] = []
     @State private var isRefreshingPlayers = false
@@ -638,6 +648,8 @@ struct SettingsView: View {
     @State private var finalScoreRequest: FinalScoreRequest? = nil
     /// The LAST tile's summary card.
     @State private var lastSummaryItem: HomeGameList.Item? = nil
+    /// A schedule entry waiting on "Remove from Schedule?".
+    @State private var pendingEntryRemoval: TeamScheduledGame? = nil
     @State private var isNewHomeEvent = false
     @ObservedObject private var teamSides = TeamSidesStore.shared
     /// Whether the games list has come in (Home's Last / Live tile).
@@ -1014,14 +1026,9 @@ struct SettingsView: View {
         return title.isEmpty ? "The \(date) game" : "\(title) (\(date))"
     }
 
+    /// "Reds vs. Sycos": teams you joined count too (2026-12-02).
     private func matchupTitle(for game: Game) -> String {
-        func team(_ id: String?) -> Team? {
-            guard let id, !id.isEmpty else { return nil }
-            return myTeams.first(where: { $0.team.id == id })?.team
-        }
-        let away = team(game.awayTeamId)?.nameWithClass ?? game.opponent
-        guard let home = team(game.teamId) else { return away }
-        return away.isEmpty ? home.nameWithClass : "\(home.nameWithClass) vs. \(away)"
+        JoinedTracking.matchupTitle(for: game, teams: myTeams.map(\.team) + joinedTeamEntries.map(\.team))
     }
 
     // MARK: Games list (2026-11-24)
@@ -1058,7 +1065,8 @@ struct SettingsView: View {
                 detail: item.detail,
                 canceled: item.canceled,
                 final: HomeGameList.shownFinal(item),
-                onAddFinal: addFinalAction(item)
+                onAddFinal: addFinalAction(item),
+                entryMenu: scheduledEntryMenu(entry)
             ) {
                 upcomingItem = item
             }
@@ -1242,7 +1250,14 @@ struct SettingsView: View {
                 recordAfter: record,
                 teamName: linked.flatMap { homeSchedule.teamName($0.teamId) },
                 details: NewGamePlan.details(of: game), onFinalScore: onFinal,
-                onOpenGame: { launchGame(game) }
+                onOpenGame: { launchGame(game) },
+                summary: AnyView(GameSummaryLoader(
+                    game: game, ownerUid: authManager.user?.uid,
+                    ourTeamName: (myTeams + joinedTeamEntries).first { $0.team.id == game.teamId }?.team.name
+                        ?? (GameSummaryDemo.isOn ? "Reds" : ""),
+                    opponentName: (myTeams + joinedTeamEntries).first { $0.team.id == game.awayTeamId }?.team.name
+                        ?? game.opponent
+                ).environmentObject(authManager))
             ))
         case .scheduled(let entry):
             let record = TeamSchedule.record(homeSchedule.allScheduled.filter { $0.teamId == entry.teamId }).after[entry.id]
@@ -1296,9 +1311,27 @@ struct SettingsView: View {
         var game = NewGamePlan.game(from: entry, kind: entry.game.kind)
         if leftOutOfStats { game.leftOutOfStats = true }
         if let teamId = game.teamId, !activeTeamEntries.contains(where: { $0.team.id == teamId }) {
-            game.teamId = nil   // a team you only follow isn't yours to track as
+            if let joined = joinedTeamEntries.first(where: { $0.team.id == teamId }) {
+                // A team you joined (2026-12-02): tracked as that team, so it
+                // blends into its stats on this phone; the coach's records
+                // are never written (TeamStatsBlend).
+                game.teamOwnerUid = joined.team.createdByUid
+                game.trackingMode = .scout   // Track Game only (JoinedTracking)
+            } else {
+                game.teamId = nil   // a team you only follow isn't yours to track as
+            }
         }
-        // Everyone on both rosters starts in the game (NewGameLineup).
+        // A team you joined: the coach's lineup for this game first, if he
+        // started it (JoinedTracking); then everyone else on both rosters
+        // (NewGameLineup).
+        let seed: (Game, @escaping (Game) -> Void) -> Void = { game, done in
+            if let owner = game.teamOwnerUid, !owner.isEmpty {
+                self.authManager.seedFromCoachLineup(game, ownerUid: owner, completion: done)
+            } else {
+                done(game)
+            }
+        }
+        seed(game) { game in
         authManager.fillNewGameLineup(game) { filled in
             self.authManager.saveGame(filled, onLocalWrite: { stamped in
                 if let i = self.games.firstIndex(where: { $0.id == stamped.id }) {
@@ -1309,6 +1342,7 @@ struct SettingsView: View {
                 NewGameLineup.markOpensLineup(gameId: stamped.id)
                 self.launchGame(stamped)
             }) { _ in }
+        }
         }
     }
 
@@ -1353,6 +1387,11 @@ struct SettingsView: View {
             games[i].date = Date().addingTimeInterval(-3 * 86_400)
         }
         homeSchedule.startTeams([.init(id: "ui-reds", name: "Reds", canEdit: true)], listen: false)
+        // `-UITestJoinedTeam`: a coach's team this account joined as Family.
+        if JoinedTeamDemo.isOn {
+            joinedTeamEntries = [(JoinedTeamDemo.team, JoinedTeamDemo.membership)]
+            joinedRosterEntries = JoinedTeamDemo.players.map { PlayerRosterEntry(teamPlayer: $0, team: JoinedTeamDemo.team) }
+        }
         var slam = Tourney()
         slam.name = "Summer Slam"
         slam.teamId = "ui-reds"
@@ -1363,6 +1402,16 @@ struct SettingsView: View {
         classic.name = "Fall Classic"
         classic.games = [TourneyGame(time: tomorrow.addingTimeInterval(2 * 86_400), opponent: "Bears")]
         homeSchedule.seedFollowedForUITest([classic])
+        // `-UITestScheduledFinal`: a Reds team game played yesterday, its
+        // final entered on the schedule (4-1 over Storm), never tracked.
+        if ProcessInfo.processInfo.arguments.contains("-UITestScheduledFinal") {
+            var storm = TeamScheduledGame(id: "ui-storm-final", teamId: "ui-reds",
+                                          time: Date().addingTimeInterval(-86_400), opponent: "Storm")
+            storm.ourScore = 4
+            storm.theirScore = 1
+            storm.finalizedAt = Date().addingTimeInterval(-80_000)
+            homeSchedule.saveTeamGame(storm)
+        }
         // Home's Last / Live tile (LastLive.swift): `-UITestLastLive` adds a
         // game played yesterday (LAST); `-UITestLastLiveOpen` also opens a
         // game in progress here (LIVE, started 65 minutes ago).
@@ -1409,6 +1458,28 @@ struct SettingsView: View {
     private func loadScheduleTeams() {
         guard let uid = authManager.user?.uid else { return }
         authManager.loadMyTeams(includeJoined: true) { entries, _ in
+            joinedTeamEntries = JoinedTeamRules.joined(entries, uid: uid)
+            applyMyTeamsPlayerFilter()
+            // Families waiting on the coach's teams (the badge), and this
+            // account's own waiting requests (JoinRequests).
+            joinRequestBadges.start(teamIds: entries.filter { $0.team.createdByUid == uid }.compactMap(\.team.id),
+                                    authManager: authManager)
+            authManager.loadMyJoinRequests { requests in
+                waitingJoinRequests = requests
+                // React the moment the coach approves or declines (2026-12-03).
+                JoinRequestWatcher.shared.watch(requests) { change in
+                    switch change {
+                    case .approved: loadScheduleTeams()
+                    case .gone(let teamId): waitingJoinRequests.removeAll { $0.teamId == teamId }
+                    }
+                }
+            }
+            let joinedTeams = joinedTeamEntries.map(\.team)
+            if joinedTeams.isEmpty {
+                joinedRosterEntries = []
+            } else {
+                authManager.loadPlayerRosterEntries(for: joinedTeams) { joinedRosterEntries = $0 }
+            }
             homeSchedule.startTeams(entries.compactMap { entry in
                 guard let id = entry.team.id else { return nil }
                 return .init(id: id, name: entry.team.nameWithClass,
@@ -1446,6 +1517,8 @@ struct SettingsView: View {
         canceled: Bool = false,
         final: FinalScore? = nil,
         onAddFinal: (() -> Void)? = nil,
+        /// A schedule entry's ⋯ (2026-12-01), for whoever can edit it.
+        entryMenu: AnyView? = nil,
         action: @escaping () -> Void
     ) -> AnyView {
         AnyView(HStack(spacing: 6) {
@@ -1585,6 +1658,64 @@ struct SettingsView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+            } else if let entryMenu {
+                Menu {
+                    entryMenu
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Game options")
+                .accessibilityValue(opponent)
+                .accessibilityIdentifier("scheduledRow.menu")
+            }
+        })
+    }
+
+    /// A schedule entry's ⋯ on Home (2026-12-01, user: games with no menu
+    /// were confusing): the coach / Schedulers edit, finalize, cancel or
+    /// remove a single game; a tourney game opens its tournament. Families
+    /// get none.
+    private func scheduledEntryMenu(_ entry: TeamSchedule.Entry) -> AnyView? {
+        guard homeSchedule.canFinalize(entry) else { return nil }
+        let single = entry.source == .single ? homeSchedule.teamGames.first(where: { $0.id == entry.id }) : nil
+        return AnyView(Group {
+            if let single {
+                Button {
+                    editingTeamGame = single
+                } label: {
+                    Label("Edit Game…", systemImage: "pencil")
+                }
+            }
+            if !entry.canceled, let request = finalScoreTarget(for: .scheduled(entry)) {
+                Button {
+                    finalScoreRequest = request
+                } label: {
+                    Label(entry.officialFinal == nil ? "Add Final Score…" : "Edit Final Score…", systemImage: "number.square")
+                }
+            }
+            if let open = tourneyOpener(entry) {
+                Button(action: open) {
+                    Label("Open Tournament", systemImage: "trophy")
+                }
+            }
+            if var single {
+                Button {
+                    single.canceled.toggle()
+                    homeSchedule.saveTeamGame(single)
+                } label: {
+                    Label(single.canceled ? "Not Canceled" : "Mark Canceled", systemImage: "xmark.octagon")
+                }
+                Button(role: .destructive) {
+                    pendingEntryRemoval = single
+                } label: {
+                    Label("Remove from Schedule…", systemImage: "trash")
+                }
             }
         })
     }
@@ -1869,8 +2000,15 @@ struct SettingsView: View {
     /// tests) there's no load to wait for.
     private var lastLiveState: LastLiveCard.State {
         let uid = authManager.user?.uid
+        // Finalized schedule games nobody here tracked count too.
+        let finals = TeamSchedule.calendarEntries(homeSchedule.allScheduled, trackedGames: games).compactMap { entry in
+            entry.officialFinal.flatMap { final in
+                entry.canceled ? nil : LastLiveCard.ScheduledFinal(id: entry.id, opponent: entry.opponent, final: final,
+                                                                   date: entry.time, finalizedAt: entry.game.finalizedAt)
+            }
+        }
         return LastLiveCard.state(games: games, openGameId: activeGameId, uid: uid,
-                                  load: uid == nil ? .confirmed : gamesLoad.load, now: Date())
+                                  load: uid == nil ? .confirmed : gamesLoad.load, now: Date(), scheduledFinals: finals)
     }
 
     /// LIVE resumes the open game and LAST opens its game - both the same
@@ -1882,7 +2020,11 @@ struct SettingsView: View {
             if let game = games.first(where: { $0.id == live.gameId }) { launchGame(game) }
         case .last(let last):
             // Its summary (2026-12-01): final score, record, Open Game.
-            if let game = games.first(where: { $0.id == last.gameId }) {
+            if last.isScheduled {
+                if let entry = homeSchedule.allScheduled.first(where: { $0.id == last.gameId }) {
+                    lastSummaryItem = .scheduled(entry)
+                }
+            } else if let game = games.first(where: { $0.id == last.gameId }) {
                 lastSummaryItem = .tracked(game, entry: entryForGame(game))
             }
         case .empty:
@@ -2005,31 +2147,41 @@ struct SettingsView: View {
             .accessibilityIdentifier("teams.group.\(title)")
     }
 
-    private func joinedTeamRow(_ access: TourneyStore.TeamAccess) -> some View {
+    /// A team you were invited to (2026-12-01, user: "in most cases, that
+    /// will be that user's primary team"): listed with your own, opening
+    /// the same team screen - view only, the coach's games and stats
+    /// (JoinedTeam.swift).
+    private func joinedTeamRow(_ entry: (team: Team, membership: TeamMembership)) -> some View {
         Button {
-            teamPageTarget = TeamPageTarget(id: access.id)
+            selectedTeamEntry = TeamEntrySelection(team: entry.team, membership: entry.membership)
         } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(access.name)
+                    Text(entry.team.name)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
-                    Text(access.canEdit ? "Scheduler · Team Schedule" : "Family · Team Schedule")
+                        .lineLimit(1)
+                    Text("Joined · \(JoinedTeamRules.roleLabel(entry.membership))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                TeamAvatarView(team: entry.team, size: 40)
+                TeamDesignationBadge(designation: entry.team.designation)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.white.opacity(0.08), lineWidth: 1)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("teams.joined.\(access.name)")
+        .accessibilityIdentifier("teams.joined.\(entry.team.name)")
     }
 
     private func teamRow(_ entry: (team: Team, membership: TeamMembership)) -> some View {
@@ -2053,9 +2205,13 @@ struct SettingsView: View {
                     // Room for the circle, which sits on top in the ZStack.
                     Color.clear.frame(width: 40, height: 40)
                     // Right-justified designation. Renders nothing for a team
-                    // created before designations existed.
-                    TeamDesignationBadge(designation: entry.team.designation)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    // created before designations existed. Families asking
+                    // to join show here for the coach (JoinRequests).
+                    VStack(alignment: .trailing, spacing: 4) {
+                        JoinRequestBadge(count: joinRequestBadges.count(entry.team.id))
+                        TeamDesignationBadge(designation: entry.team.designation)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
@@ -2115,9 +2271,15 @@ struct SettingsView: View {
                     // first team - no way to add a second one from Home. It's
                     // the header's + now, available either way.
                     // Teams this account follows (game feeds, GameFeedViews.swift).
-                    FollowedTeamsSection()
+                    FollowedTeamsSection(memberTeamIds: Set((myTeams + joinedTeamEntries).compactMap(\.team.id)))
 
-                    if myTeams.isEmpty, !showInlineNewTeam {
+                    // A family whose only team is one they joined still sees
+                    // it (it used to say "not on any teams").
+                    let joined = joinedTeamEntries.filter { entry in
+                        !myTeams.contains { $0.team.id == entry.team.id }
+                            && !authManager.archivedTeamIds.contains(entry.team.id ?? "")
+                    }
+                    if myTeams.isEmpty, joined.isEmpty, waitingJoinRequests.isEmpty, !showInlineNewTeam {
                         Text("You're not on any teams yet. Tap + to create one.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -2126,8 +2288,7 @@ struct SettingsView: View {
                         // 2026-11-24) - long press a team to move it.
                         let mine = activeTeamEntries.filter { teamSides.side(of: $0.team.id ?? "", games: games) == .mine }
                         let opponents = activeTeamEntries.filter { teamSides.side(of: $0.team.id ?? "", games: games) == .opponent }
-                        let joined = homeSchedule.teams.filter { access in !myTeams.contains { $0.team.id == access.id } }
-                        if !mine.isEmpty || !joined.isEmpty {
+                        if !mine.isEmpty || !joined.isEmpty || !waitingJoinRequests.isEmpty {
                             teamGroupHeader("My Teams")
                         }
                         ForEach(mine, id: \.team.id) { entry in
@@ -2140,10 +2301,18 @@ struct SettingsView: View {
                                     }
                                 }
                         }
-                        // Teams you joined (Scheduler or Family) open their
-                        // team page - the schedule.
-                        ForEach(joined) { access in
-                            joinedTeamRow(access)
+                        // Teams you joined (Scheduler or Family) open the same
+                        // team screen, view only.
+                        ForEach(joined, id: \.team.id) { entry in
+                            joinedTeamRow(entry)
+                        }
+                        // Asked to join, waiting for the coach.
+                        ForEach(waitingJoinRequests) { request in
+                            WaitingJoinRow(request: request) {
+                                authManager.removeJoinRequest(teamId: request.teamId, uid: request.uid) { _ in
+                                    waitingJoinRequests.removeAll { $0.id == request.id }
+                                }
+                            }
                         }
                         if !opponents.isEmpty {
                             teamGroupHeader("Opponents")
@@ -2158,11 +2327,25 @@ struct SettingsView: View {
                                     }
                                 }
                         }
-                        if activeTeamEntries.isEmpty, !showInlineNewTeam {
+                        if activeTeamEntries.isEmpty, joined.isEmpty, !showInlineNewTeam {
                             Text("All your teams are archived.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
+                    }
+
+                    // Joining a team with a coach's invite, in plain sight
+                    // (2026-12-02: it was only inside the + card).
+                    if !showInlineNewTeam {
+                        Button {
+                            showJoinTeam = true
+                        } label: {
+                            Label("Have an invite? Join a Team", systemImage: "person.badge.plus")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(Color.pitchMarkActiveGray)
+                        .accessibilityIdentifier("teams.joinTeamRow")
                     }
 
                     if !archivedTeamEntries.isEmpty {
@@ -2287,10 +2470,18 @@ struct SettingsView: View {
     private func refreshMyTeams() {
         authManager.loadMyTeams { teams, error in
             myTeams = teams
+            applyMyTeamsPlayerFilter()
             // The Players section draws every row's team/designation from
             // this same list, so a team edit has to re-seed the roster too.
             refreshRosterEntries(for: teams.map { $0.team })
         }
+    }
+
+    /// Players on My Teams until the coach picks something else.
+    private func applyMyTeamsPlayerFilter() {
+        guard !playerFilterTouched else { return }
+        playerFilter = .myTeams(mine: teamSides.mineTeamIds(myTeams.map(\.team), games: games),
+                                joined: Set(joinedTeamEntries.compactMap(\.team.id)))
     }
 
     private func createTeamFromHome() {
@@ -2336,8 +2527,26 @@ struct SettingsView: View {
     /// Every person in the directory, unscoped and unfiltered - the Pitchers
     /// scope's empty message needs to know whether there are rows at all.
     private var playerRows: [PlayerDirectoryRow] {
-        PlayerDirectory.rows(rosterEntries: rosterEntries, pitchers: sortedPitchers, players: myPlayers)
+        PlayerDirectory.rows(rosterEntries: rosterEntries + visibleJoinedRosterEntries, pitchers: sortedPitchers, players: myPlayers)
             .filter { PlayerDirectory.passes($0, filter: playerFilter, archivedPitcherIds: hiddenPitcherIds) }
+    }
+
+    /// Joined teams' players (2026-12-01) - not on a team of your own and
+    /// not archived from your Teams list.
+    private var visibleJoinedRosterEntries: [PlayerRosterEntry] {
+        let mine = Set(myTeams.compactMap(\.team.id))
+        return joinedRosterEntries.filter { entry in
+            guard let id = entry.team.id else { return false }
+            return !mine.contains(id) && !authManager.archivedTeamIds.contains(id)
+        }
+    }
+
+    /// The joined team a Players row belongs to, when every team it's on is
+    /// one you joined - its sheet reads that team's games.
+    private func joinedTeam(for row: PlayerDirectoryRow) -> Team? {
+        let joinedIds = Set(joinedTeamEntries.compactMap(\.team.id))
+        guard !row.teams.isEmpty, row.teams.allSatisfy({ joinedIds.contains($0.id ?? "") }) else { return nil }
+        return row.teams.first
     }
 
     /// What the list actually shows, after the Pitchers/All scope.
@@ -2576,10 +2785,26 @@ struct SettingsView: View {
     /// A player row's sheet: stats, with the gear menu's actions on top.
     /// Each action closes the sheet first - they open their own sheets and
     /// dialogs from Home's root, which can't present over this one.
-    private func playerHub(for row: PlayerDirectoryRow) -> some View {
+    private func playerHub(for row: PlayerDirectoryRow) -> AnyView {
+        if let team = joinedTeam(for: row) {
+            return AnyView(JoinedPlayerStatsHub(
+                name: row.name, team: team, pitcherId: row.pitcherId, hitterId: row.hitterId,
+                isPitcher: row.isPitcher,
+                myGames: JoinedTeamDemo.isOn ? JoinedTeamDemo.myGames : games,
+                roster: joinedRosterEntries.filter { $0.team.id == team.id }.map(\.teamPlayer),
+                moments: AnyView(PlayerMomentsButton(
+                    name: row.name,
+                    hitterIds: [row.hitterId].compactMap { $0 },
+                    pitcherIds: [row.pitcherId].compactMap { $0 },
+                    hubStyle: true
+                ))
+            )
+            .environmentObject(authManager)
+            .fixedAppDynamicType())
+        }
         let canPitch = canOpenPitchingStats(for: row)
         let hitter = row.hitterId.flatMap { id in myHitters.first(where: { $0.id == id }) }
-        return PlayerStatsHub(
+        return AnyView(PlayerStatsHub(
             name: row.name,
             pitcher: canPitch ? row.pitcher : nil,
             hitter: hitter,
@@ -2608,7 +2833,7 @@ struct SettingsView: View {
             ))
         )
         .environmentObject(authManager)
-        .fixedAppDynamicType()
+        .fixedAppDynamicType())
     }
 
     /// Keys off `isPitcher`, not `pitcher != nil` - every player has a
@@ -2732,8 +2957,8 @@ struct SettingsView: View {
     /// CLAUDE.md).
     private var playersFilterSheetView: some View {
         PlayerDirectoryFilterSheet(
-            teams: myTeams.map { $0.team },
-            filter: $playerFilter
+            teams: myTeams.map { $0.team } + joinedTeamEntries.map(\.team),
+            filter: Binding(get: { playerFilter }, set: { playerFilter = $0; playerFilterTouched = true })
         ) {
             showPlayersFilterSheet = false
         }
@@ -4310,7 +4535,9 @@ struct SettingsView: View {
                 inviteJoinSheetView
                     .fixedAppDynamicType()
             }
-            .appSheet(item: $selectedTeamEntry, onDismiss: { refreshMyTeams() }, chrome: .handle) { entry in
+            // Joined teams too: Leave Team on a joined team's screen has to
+            // drop it from My Teams (2026-12-03).
+            .appSheet(item: $selectedTeamEntry, onDismiss: { refreshMyTeams(); loadScheduleTeams() }, chrome: .handle) { entry in
                 TeamRosterView(
                     selection: entry,
                     isInOpenGame: openGameTeamIds.contains(entry.team.id ?? ""),
@@ -4347,6 +4574,9 @@ struct SettingsView: View {
             }
             .homeLiveLeaveDialog(pending: $pendingLiveLeave) { leave in confirmLiveLeave(leave) }
             .practiceDeleteDialog(pending: $pendingPracticeDelete) { PracticeStore.shared.delete($0) }
+            // At Home's root: on the Games section it only took taps inside
+            // the section (CLAUDE.md, Dialogs).
+            .modifier(ScheduleEntryRemovalDialog(pending: $pendingEntryRemoval) { homeSchedule.deleteTeamGame($0) })
             .gameStatsQuestionDialog(isPresented: $showGameStatsQuestion, kind: inlineNewGameKind) { counts in
                 createInlineGame(leftOutOfStats: !counts)
             }
@@ -4483,6 +4713,11 @@ struct SettingsView: View {
                 guard let gid = note.userInfo?["gameId"] as? String,
                       let game = games.first(where: { $0.id == gid }) else { return }
                 finalScoreRequest = finalScoreTarget(for: .tracked(game, entry: entryForGame(game)))
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .gameSummaryRequested)) { note in
+                guard let gid = note.userInfo?["gameId"] as? String,
+                      let game = games.first(where: { $0.id == gid }) else { return }
+                lastSummaryItem = .tracked(game, entry: entryForGame(game))
             }
             .onReceive(NotificationCenter.default.publisher(for: .createCodeGridKeyRequested)) { note in
                 // Sent by the tracker when it is blurred for want of a
@@ -4831,6 +5066,9 @@ struct PitcherStatsSheetView: View {
     /// False inside the player sheet: no "Pitcher Stats" title or Close -
     /// the sheet has its own Done above the actions (2026-11-30).
     var showsTopBar: Bool = true
+    /// A team you joined: pitches come from the creator's games for it,
+    /// never the career record (JoinedTeam.swift).
+    var gamesSource: TeamGamesSource? = nil
 
     @EnvironmentObject var authManager: AuthManager
     @Environment(\.dismiss) private var dismiss
@@ -4845,10 +5083,12 @@ struct PitcherStatsSheetView: View {
         ownerUserId: String? = nil,
         teams: [Team] = [],
         portrait: AnyView? = nil,
-        showsTopBar: Bool = true
+        showsTopBar: Bool = true,
+        gamesSource: TeamGamesSource? = nil
     ) {
         self.portrait = portrait
         self.showsTopBar = showsTopBar
+        self.gamesSource = gamesSource
         self.pitcher = pitcher
         self.availablePitchers = availablePitchers ?? [pitcher]
         self.combinedPitcherIds = combinedPitcherIds
@@ -6419,6 +6659,23 @@ struct PitcherStatsSheetView: View {
         gameEvents = []
         liveEvents = []
         sharedGameEvents = []
+
+        // A team you joined: the creator's games for it only.
+        if let gamesSource {
+            let gameIds: [String] = {
+                if let lockedGameId = lockToGameId { return [lockedGameId] }
+                return selectedGameIds.isEmpty ? sortedGames.compactMap { $0.id } : Array(selectedGameIds)
+            }()
+            gamesSource.pitchEvents(gameIds: gameIds, authManager: authManager) { events in
+                guard loadEventsToken == requestToken else { return }
+                self.gameEvents = JoinedTeamRules.pitched(events, pitcherIds: Set(pitcherIds))
+                let ids = Set(self.gameEvents.compactMap { $0.gameId })
+                if !ids.isEmpty { self.cachedGameIdsWithEvents.formUnion(ids) }
+                self.isLoading = false
+                self.hasLoadedEvents = true
+            }
+            return
+        }
 
         loadCareerEvents(pitcherIds: Array(pitcherIds)) { events in
             guard loadEventsToken == requestToken else { return }

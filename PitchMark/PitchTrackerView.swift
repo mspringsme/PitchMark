@@ -197,7 +197,43 @@ struct PitchTrackerView: View {
     private var showGridKeySheet: Bool { get { ui.showGridKeySheet } nonmutating set { ui.showGridKeySheet = newValue } }
     private var showCallingPitchesPrompt: Bool { get { ui.showCallingPitchesPrompt } nonmutating set { ui.showCallingPitchesPrompt = newValue } }
     @State private var promptedTrackingModeLiveIds: Set<String> = Set(UserDefaults.standard.array(forKey: DefaultsKeys.promptedTrackingModeLiveIds) as? [String] ?? [])
-    @State private var pitchers: [Pitcher] = []
+    @State private var ownPitchers: [Pitcher] = []
+    /// This account's pitchers - plus, in a game for a team you joined,
+    /// that team's roster pitchers (2026-12-02: the picker only knew your
+    /// own, so a Reds game offered the Knights). Writes keep only your own.
+    private var pitchers: [Pitcher] {
+        get {
+            let extra = gameRosterPitchers
+            guard !extra.isEmpty else { return ownPitchers }
+            let ownIds = Set(ownPitchers.compactMap(\.id))
+            return ownPitchers + extra.filter { !ownIds.contains($0.id ?? "") }
+        }
+        nonmutating set {
+            let extraIds = Set(gameRosterPitchers.compactMap(\.id))
+            let ownIds = Set(ownPitchers.compactMap(\.id))
+            ownPitchers = newValue.filter { !extraIds.contains($0.id ?? "") || ownIds.contains($0.id ?? "") }
+        }
+    }
+    private var joinedTeamPitchers: [Pitcher] {
+        guard JoinedTracking.isJoinedTeamGame(currentGame, uid: authManager.user?.uid) else { return [] }
+        return JoinedTracking.rosterPitchers(homeRoster, ownerUid: authManager.user?.uid ?? "")
+    }
+    /// The game's opponent roster as pitchers (2026-12-02: a quick lineup's
+    /// batters weren't pickable to pitch - their records had just been made
+    /// and weren't loaded yet), plus a joined team's.
+    private var gameRosterPitchers: [Pitcher] {
+        guard isGame else { return [] }
+        return joinedTeamPitchers + JoinedTracking.rosterPitchers(awayRoster, ownerUid: authManager.user?.uid ?? "")
+    }
+    /// The opponent's roster as picker entries, when the picker's own
+    /// roster list doesn't have that team yet.
+    private var awayTeamRosterEntries: [PlayerRosterEntry] {
+        guard isGame, let teamId = currentGame?.awayTeamId, !teamId.isEmpty,
+              !rosterEntries.contains(where: { $0.team.id == teamId }) else { return [] }
+        var team = Team(name: activeAwayTeamName, createdByUid: authManager.user?.uid ?? "")
+        team.id = teamId
+        return awayRoster.map { PlayerRosterEntry(teamPlayer: $0, team: team) }
+    }
     private var selectedPitcherId: String? { get { ui.selectedPitcherId } nonmutating set { ui.selectedPitcherId = newValue } }
     @State private var activeSide: GameSide = .home
     @State private var awayPitcherIds: Set<String> = []
@@ -2664,6 +2700,13 @@ struct PitchTrackerView: View {
     /// whoever was put at P) - they stay on the side they were picked for.
     private func pitcherBelongs(_ pitcherId: String, to side: GameSide) -> Bool {
         let chosen = selectedGameId.map { TrackerSelectionMemory.load(gameId: $0).chosenPitchers } ?? [:]
+        // A joined team's game: our pitcher is on that team's roster
+        // (2026-12-02 - the parent's own Knights pitcher stayed on).
+        if side == .home, JoinedTracking.isJoinedTeamGame(currentGame, uid: authManager.user?.uid) {
+            return JoinedTracking.pitcherBelongsToJoinedTeam(
+                pitcherId, rosterPitcherIds: Set(homeRoster.compactMap(\.pitcherId)),
+                chosenForSide: chosen[.home] ?? [])
+        }
         return SideScope.pitcher(pitcherId, belongsTo: side, awayPitcherIds: awayPitcherIds, chosen: chosen)
     }
 
@@ -2939,6 +2982,61 @@ struct PitchTrackerView: View {
         )
     }
 
+    /// Quick lineup (2026-12-02): the opponent made in one tap - named from
+    /// the game, our team's designation, number-only batters (1-9, or the
+    /// coach's opponent numbers for this game) - all in the lineup at once.
+    /// A real team underneath, so each side shows only its own batters.
+    private func createQuickOpponent(coachJerseys: [String] = []) {
+        guard let gid = selectedGameId, let game = games.first(where: { $0.id == gid }) else { return }
+        if isDemoMode {
+            // UI tests: the same lineup, in memory (nobody signed in).
+            let plan = JoinedTracking.quickOpponent(gameOpponent: game.opponent, ourDesignation: nil,
+                                                    gameDate: game.date, coachJerseys: coachJerseys)
+            if let index = games.firstIndex(where: { $0.id == gid }) { games[index].awayTeamId = "demo-quick" }
+            activeAwayTeamName = plan.teamName
+            awayRoster = plan.jerseys.map {
+                TeamPlayer(id: "demo-q-\($0)", name: JoinedTracking.quickPlayerName($0), jerseyNumber: $0,
+                           pitcherId: "demo-qp-\($0)", playerId: nil, hitterId: "demo-qh-\($0)", positions: nil,
+                           createdByUid: Self.demoUserId, createdAt: Date())
+            }
+            ui.loadedRosterTeamIds.insert("demo-quick")
+            awayPitcherIds = Set(awayRoster.compactMap(\.pitcherId))
+            addJerseyCellsForRosterPlayers(awayRoster.map { ($0.jerseyNumber ?? "", $0.hitterId) }, selectFirst: false)
+            showSetOpponentSheet = false
+            return
+        }
+        ui.isCreatingQuickOpponent = true
+        authManager.loadMyTeams(includeJoined: true) { teams, _ in
+            let ours = teams.first { $0.team.id == game.teamId }?.team.designation
+            let plan = JoinedTracking.quickOpponent(gameOpponent: game.opponent, ourDesignation: ours,
+                                                    gameDate: game.date, coachJerseys: coachJerseys)
+            self.authManager.createQuickOpponent(plan) { made in
+                guard let made, let teamId = made.team.id,
+                      let index = self.games.firstIndex(where: { $0.id == gid }) else {
+                    self.ui.isCreatingQuickOpponent = false
+                    return
+                }
+                let team = made.team
+                self.games[index].awayTeamId = teamId
+                if !self.isDemoMode { self.authManager.saveGame(self.games[index]) }
+                self.activeAwayTeamName = team.name
+                self.activeAwayTeamClass = team.classLabel ?? ""
+                self.activeAwayTeamSeason = Self.seasonText(for: team)
+                self.loadAwayPitcherIds(awayTeamId: teamId)
+                self.refreshAwayRoster(awayTeamId: teamId)
+                // In batting order, every one of them; a number our side
+                // also wears is still theirs (linked).
+                let inGame = Set(self.hitterIdByJerseyCellId.values)
+                self.addJerseyCellsForRosterPlayers(
+                    made.players.filter { $0.hitterId != nil && !inGame.contains($0.hitterId ?? "") }
+                        .map { (self.lineupDisplayNumber(for: $0), $0.hitterId) },
+                    selectFirst: false)
+                self.ui.isCreatingQuickOpponent = false
+                self.showSetOpponentSheet = false
+            }
+        }
+    }
+
     private func createAndSetOpponentTeam() {
         let name = newOpponentTeamName.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, let designation = newOpponentTeamDesignation.designation else { return }
@@ -2974,14 +3072,19 @@ struct PitchTrackerView: View {
                 }
                 self.refreshAwayRoster(awayTeamId: awayTeamId)
             }
-            authManager.loadMyTeams { teams, _ in
+            // Joined teams too (2026-12-02): a parent tracking a team they
+            // joined isn't its coach.
+            authManager.loadMyTeams(includeJoined: true) { teams, _ in
                 if let match = teams.first(where: { $0.team.id == awayTeamId }) {
                     self.activeAwayTeamName = match.team.name
                     self.activeAwayTeamClass = match.team.classLabel ?? ""
                     self.activeAwayTeamSeason = Self.seasonText(for: match.team)
-                } else if self.activeAwayTeamName.isEmpty, let opponent = game?.opponent {
+                } else if let opponent = game?.opponent {
                     // A partner isn't on the opponent team; the game names it.
+                    // Never the previous game's name.
                     self.activeAwayTeamName = opponent
+                    self.activeAwayTeamClass = ""
+                    self.activeAwayTeamSeason = ""
                 }
             }
         } else {
@@ -2994,9 +3097,38 @@ struct PitchTrackerView: View {
         if let teamId = game?.teamId, !teamId.isEmpty {
             // A partner reads our roster through the room too - read only.
             withOpponentAccess(awayTeamId: teamId, canEdit: false) {
-                self.refreshHomeRoster(teamId: teamId)
+                self.refreshHomeRoster(teamId: teamId) {
+                    // A joined team's game: drop a pitcher who isn't on its
+                    // roster (the last game's), now that the roster is known.
+                    if JoinedTracking.isJoinedTeamGame(game, uid: self.authManager.user?.uid) {
+                        self.reconcilePitcherWithSide()
+                    }
+                }
             }
-            authManager.loadMyTeams { teams, _ in
+            authManager.loadMyTeams(includeJoined: true) { teams, _ in
+                if !teams.contains(where: { $0.team.id == teamId }), self.activeLiveId == nil {
+                    // Not found: no name rather than the last game's
+                    // ("Knights 16U" on a Reds game, 2026-12-02).
+                    self.activeHomeTeamName = JoinedTracking.teamName(teamId, in: teams.map(\.team))
+                    self.activeHomeTeamClass = ""
+                    self.activeHomeTeamSeason = ""
+                }
+                // A game started for a team you joined before the game
+                // recorded whose team it is (2026-12-02): record it now.
+                if let match = teams.first(where: { $0.team.id == teamId }),
+                   let uid = self.authManager.user?.uid, match.team.createdByUid != uid,
+                   self.isOwnerForActiveGame, self.activeLiveId == nil,
+                   let index = self.games.firstIndex(where: { $0.id == game?.id }),
+                   (self.games[index].teamOwnerUid ?? "").isEmpty {
+                    self.games[index].teamOwnerUid = match.team.createdByUid
+                    self.games[index].trackingMode = .scout
+                    self.authManager.saveGame(self.games[index])
+                    if self.selectedGameId == self.games[index].id {
+                        self.currentTrackingMode = .scout
+                        self.ui.keyReminder = nil   // Track Game only: no key question
+                    }
+                    self.refreshHomeRoster(teamId: teamId) { self.reconcilePitcherWithSide() }
+                }
                 if let match = teams.first(where: { $0.team.id == teamId }) {
                     self.activeHomeTeamName = match.team.name
                     self.activeHomeTeamClass = match.team.classLabel ?? ""
@@ -3145,7 +3277,7 @@ struct PitchTrackerView: View {
     }
 
     private func refreshAwayRoster(awayTeamId: String, completion: (() -> Void)? = nil) {
-        if isDemoMode, Self.demoBench { completion?(); return }
+        if isDemoMode, Self.demoBench || Self.demoJoined { completion?(); return }
         authManager.loadTeamPlayersResult(teamId: awayTeamId) { result in
             let players = self.noteRosterRead(teamId: awayTeamId, result)
             self.awayRoster = players.filter { $0.archivedAt == nil }
@@ -3155,7 +3287,7 @@ struct PitchTrackerView: View {
     }
 
     private func refreshHomeRoster(teamId: String, completion: (() -> Void)? = nil) {
-        if isDemoMode, Self.demoBench { completion?(); return }
+        if isDemoMode, Self.demoBench || Self.demoJoined { completion?(); return }
         authManager.loadTeamPlayersResult(teamId: teamId) { result in
             let players = self.noteRosterRead(teamId: teamId, result)
             self.homeRoster = players.filter { $0.archivedAt == nil }
@@ -3181,6 +3313,8 @@ struct PitchTrackerView: View {
         // Only the coach mends roster links: a partner's device would mint
         // records under its own account and then be refused the row write.
         guard isOwnerForActiveGame || activeLiveId == nil else { return }
+        // Nor a parent tracking a team they joined - the roster is the coach's.
+        guard !JoinedTracking.isJoinedTeamGame(currentGame, uid: authManager.user?.uid) else { return }
         let roster = isHome ? homeRoster : awayRoster
         for player in roster where player.pitcherId == nil || player.hitterId == nil {
             authManager.ensureTeamPlayerHasPitcherAndHitter(teamId: teamId, teamPlayer: player) { updated in
@@ -3361,6 +3495,28 @@ struct PitchTrackerView: View {
 
     private var pickOrCreateOpponentSection: some View {
         VStack(alignment: .leading, spacing: 20) {
+            // One tap and the game can start (2026-12-02, user: building a
+            // roster first doesn't work at the field).
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    createQuickOpponent()
+                } label: {
+                    HStack {
+                        if ui.isCreatingQuickOpponent { ProgressView() }
+                        Label("Quick lineup: batters 1–9", systemImage: "list.number")
+                            .font(.headline)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color.pitchMarkActiveGray)
+                .disabled(ui.isCreatingQuickOpponent)
+                .accessibilityIdentifier("opponent.quickLineup")
+                Text("Change numbers later in the lineup sheet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             VStack(alignment: .leading, spacing: 10) {
                 Text("New Opponent Roster")
                     .font(.headline)
@@ -4105,6 +4261,9 @@ struct PitchTrackerView: View {
     /// (it's off in the demo otherwise), with an opposing pitcher.
     static var demoKeyMemory: Bool { ProcessInfo.processInfo.arguments.contains("-UITestKeyMemory") }
     static var demoBench: Bool { ProcessInfo.processInfo.arguments.contains("-UITestBench") }
+    /// `-UITestJoinedGame`: a parent tracking the Reds (a team they joined,
+    /// the coach's roster) vs. Sycos, which has no roster (JoinedTracking).
+    static var demoJoined: Bool { ProcessInfo.processInfo.arguments.contains("-UITestJoinedGame") }
 
     /// Saves the current pitcher's key choice for this game.
     private func rememberKeyChoice(_ choice: TrackerKeyRules.KeyChoice) {
@@ -4155,7 +4314,9 @@ struct PitchTrackerView: View {
             case .ask:
                 noKey = true
                 let own = pitcher.templateId.flatMap { tid in templates.first(where: { $0.id.uuidString == tid }) }
-                if TrackerKeyRules.showsKeyReminder(mode: currentTrackingMode) {
+                if TrackerKeyRules.showsKeyReminder(
+                    mode: currentTrackingMode,
+                    joinedTeamGame: JoinedTracking.isJoinedTeamGame(currentGame, uid: authManager.user?.uid)) {
                     ui.keyReminder = TrackerKeyRules.reminder(pitcherName: pitcher.name,
                                                               ownKey: own.map { ($0.id.uuidString, $0.name) })
                 }
@@ -4373,7 +4534,10 @@ struct PitchTrackerView: View {
         // ✅ Runtime state
         activeGameOwnerUserId = ownerUid
         selectedGameId = gameId
-        currentTrackingMode = games.first(where: { $0.id == gameId })?.trackingMode ?? .coach
+        // A team you joined: Track Game only (JoinedTracking).
+        currentTrackingMode = JoinedTracking.trackingMode(
+            for: games.first(where: { $0.id == gameId }), uid: authManager.user?.uid,
+            stored: games.first(where: { $0.id == gameId })?.trackingMode ?? .coach)
         // Back on whichever side was pitching when this game was left
         // (TrackerSelectionMemory) - Away only if the game still has one.
         let hasAwayTeam = !(games.first(where: { $0.id == gameId })?.awayTeamId ?? "").isEmpty
@@ -5304,6 +5468,10 @@ struct PitchTrackerView: View {
     /// `noPitcherOptionsAvailable` below.
     private var canSelectPitcherInGame: Bool {
         guard isGame else { return true }
+        // A team you joined: its roster's pitchers are yours to pick from.
+        if activeSide == .home, !joinedTeamPitchers.isEmpty { return true }
+        // The opponent's roster (a quick lineup's batters too).
+        if activeSide == .away, !awayRoster.isEmpty { return true }
         let uid = authManager.user?.uid
         if let pid = selectedPitcherId, let current = pitchers.first(where: { $0.id == pid }) {
             return current.isActiveOwner(currentUid: uid)
@@ -6703,6 +6871,15 @@ struct PitchTrackerView: View {
                 } label: {
                     Label("Final Score…", systemImage: "flag.checkered")
                 }
+                // Any time, not only after a final (2026-12-03, GameSummary).
+                Button {
+                    selectHomeArea(.home)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        NotificationCenter.default.post(name: .gameSummaryRequested, object: nil, userInfo: ["gameId": gid])
+                    }
+                } label: {
+                    Label("Game Summary…", systemImage: "list.bullet.rectangle")
+                }
             }
 
             Button {
@@ -6896,6 +7073,8 @@ struct PitchTrackerView: View {
     /// just this session) the same way every other add-player path does.
     private var pitcherPickerTopActions: [SelectionSheetAction] {
         guard isGame else { return [] }
+        // A team you joined: its roster is the coach's to add to.
+        if activeSide == .home, JoinedTracking.isJoinedTeamGame(currentGame, uid: authManager.user?.uid) { return [] }
         if let teamId = currentPitchingTeamId {
             return [SelectionSheetAction(title: "New Pitcher on \(pitchingTeamDisplayName)", systemImage: "plus") {
                 presentQuickAddPlayer(teamId: teamId) { newPlayer in
@@ -6924,6 +7103,16 @@ struct PitchTrackerView: View {
     /// team and designation - instead of a bare list of names. Rows come
     /// from the cross-team roster so two same-named kids are tellable apart;
     /// a standalone Pitcher with no roster entry still appears (no team).
+    /// A joined team's roster as picker entries, so the team-scoped picker
+    /// lists its players (2026-12-02).
+    private var joinedTeamRosterEntries: [PlayerRosterEntry] {
+        guard let game = currentGame, let teamId = game.teamId,
+              JoinedTracking.isJoinedTeamGame(game, uid: authManager.user?.uid) else { return [] }
+        var team = Team(name: activeHomeTeamName, createdByUid: game.teamOwnerUid ?? "")
+        team.id = teamId
+        return homeRoster.map { PlayerRosterEntry(teamPlayer: $0, team: team) }
+    }
+
     private func pitcherPickerRows(for pitchers: [Pitcher]) -> [PlayerDirectoryRow] {
         let allowedIds = Set(pitchers.compactMap { $0.id })
         // `.pitchingRecord`, not `.person`: this picker selects a Pitcher
@@ -6932,7 +7121,7 @@ struct PitchTrackerView: View {
         // PlayerDirectoryCollapse). Collapsing by person here would leave
         // the second season's pitching record unselectable.
         return PlayerDirectory.rows(
-            rosterEntries: rosterEntries,
+            rosterEntries: rosterEntries + joinedTeamRosterEntries + awayTeamRosterEntries,
             pitchers: pitchers,
             collapse: .pitchingRecord
         )
@@ -6946,9 +7135,10 @@ struct PitchTrackerView: View {
         // In a game the picker is scoped by team (2026-11-29, user's call):
         // the pitching team's Pitchers / Players, or All Teams' Players for
         // a sub - so its rows are every pitcher, narrowed in the sheet.
-        let pitchersForMenu = isGame
-            ? visiblePitchers.filter { $0.isActiveOwner(currentUid: authManager.user?.uid) }
-            : sideFilteredPitchers
+        let ownedForMenu = visiblePitchers.filter { $0.isActiveOwner(currentUid: authManager.user?.uid) }
+        // A team you joined: its roster's pitchers too (JoinedTracking).
+        let joinedForMenu = gameRosterPitchers.filter { joined in !ownedForMenu.contains { $0.id == joined.id } }
+        let pitchersForMenu = isGame ? ownedForMenu + joinedForMenu : sideFilteredPitchers
         let isParticipantViewing = isLiveParticipantViewingGame
         return PlayerPickerButton(
             title: "Select Pitcher",
@@ -7974,6 +8164,8 @@ struct PitchTrackerView: View {
             get: { currentTrackingMode },
             set: { newValue in
                 if newValue == .scout, isParticipantCallInProgress { return }
+                // A team you joined: Track Game only.
+                if newValue == .coach, !JoinedTracking.allowsCallPitches(currentGame, uid: authManager.user?.uid) { return }
                 currentTrackingMode = newValue
                 // Into Track Game: no chip picked (a Catcher pick would
                 // otherwise ride along hidden).
@@ -7984,7 +8176,9 @@ struct PitchTrackerView: View {
 
     private var trackingModePicker: some View {
         Picker("Mode", selection: trackingModeBinding) {
-            Label(TrackingMode.coach.displayName, systemImage: "hand.point.up.left").tag(TrackingMode.coach)
+            if JoinedTracking.allowsCallPitches(currentGame, uid: authManager.user?.uid) {
+                Label(TrackingMode.coach.displayName, systemImage: "hand.point.up.left").tag(TrackingMode.coach)
+            }
             Label(TrackingMode.scout.displayName, systemImage: "pencil.and.list.clipboard").tag(TrackingMode.scout)
         }
         .pickerStyle(.inline)
@@ -9348,17 +9542,23 @@ struct PitchTrackerView: View {
         // Practice pitches are saved only by savePracticePitch, into the
         // session (PracticeStore) - never a game or users/{uid}/pitchEvents.
         guard practiceSession == nil else { return }
-        // A clip mark's pitch saved: on to the next mark.
-        if ui.clipReviewPitchPending {
-            ui.clipReviewPitchPending = false
-            ClipMarkReviewCenter.shared.done()
-        }
         var eventToPersist = event
         let resolvedEventId = {
             let raw = eventToPersist.id?.trimmingCharacters(in: .whitespacesAndNewlines)
             return (raw?.isEmpty == false) ? raw! : UUID().uuidString
         }()
         eventToPersist.id = resolvedEventId
+        // A clip mark's pitch saved: the clip remembers which pitch it was
+        // (the game summary's Clip button, ClipRecap.swift), then on to the
+        // next mark.
+        if ui.clipReviewPitchPending {
+            ui.clipReviewPitchPending = false
+            let review = ClipMarkReviewCenter.shared
+            if let momentId = review.momentId, let marks = review.marksLinkingCurrent(to: resolvedEventId) {
+                authManager.updateMomentClipMarks(momentId: momentId, marks: marks)
+            }
+            review.done()
+        }
         // Its card plays the pitch inline once (CardReplay.swift).
         if isGame { ui.cardAutoPlayId = resolvedEventId }
         let fallbackBatterId = selectedBatterId?.uuidString
@@ -9956,6 +10156,8 @@ struct PitchTrackerView: View {
     }
 
     private func saveSharedPitcherEventIfAllowed(_ event: PitchEvent) {
+        // A game for a team you joined: the players' records are the coach's.
+        guard TeamStatsBlend.writesCareerCopies(game: currentGame, uid: authManager.user?.uid) else { return }
         let targetPitcherId = event.pitcherId ?? selectedPitcherId
         guard let pitcherId = targetPitcherId else { return }
         guard let pitcher = pitchers.first(where: { $0.id == pitcherId }) else { return }
@@ -10031,6 +10233,8 @@ struct PitchTrackerView: View {
     /// fire-and-forget posture the pitcher path already falls back to when
     /// it can't confirm ownership locally.
     private func saveSharedHitterEventIfAllowed(_ event: PitchEvent) {
+        // A game for a team you joined: the players' records are the coach's.
+        guard TeamStatsBlend.writesCareerCopies(game: currentGame, uid: authManager.user?.uid) else { return }
         let targetHitterId = event.hitterId ?? selectedHitterId
         guard let hitterId = targetHitterId else { return }
 
@@ -10976,6 +11180,30 @@ struct PitchTrackerView: View {
                 selectedBatterJersey = nil
             }
         }
+        if Self.demoJoined, let index = games.firstIndex(where: { $0.id == game.id }) {
+            games[index].teamId = "demo-reds"
+            games[index].teamOwnerUid = "demo-coach"
+            games[index].opponent = "Sycos"
+            games[index].awayTeamId = nil
+            currentTrackingMode = .scout
+            activeHomeTeamName = "Reds"
+            activeAwayTeamName = "Sycos"
+            homeRoster = [
+                TeamPlayer(id: "demo-tp-maya", name: "Maya", jerseyNumber: "7", pitcherId: "demo-p-maya", playerId: nil,
+                           hitterId: "demo-h-maya", positions: [.pitcher], createdByUid: "demo-coach", createdAt: Date()),
+                TeamPlayer(id: "demo-tp-juju", name: "Juju", jerseyNumber: "12", pitcherId: "demo-p-juju", playerId: nil,
+                           hitterId: "demo-h-juju", positions: nil, createdByUid: "demo-coach", createdAt: Date())
+            ]
+            ui.loadedRosterTeamIds.insert("demo-reds")
+            jerseyCells = homeRoster.map { JerseyCell(jerseyNumber: $0.jerseyNumber ?? "") }
+            for (cell, player) in zip(jerseyCells, homeRoster) { hitterIdByJerseyCellId[cell.id] = player.hitterId }
+            selectedBatterId = nil
+            selectedBatterJersey = nil
+            // Each launch starts fresh: no pitcher remembered from a run
+            // before. The demo's own pitcher isn't a Red - he comes off.
+            if let id = game.id { TrackerSelectionMemory.update(gameId: id) { $0 = TrackerSelectionMemory() } }
+            reconcilePitcherWithSide()
+        }
         startupPhase = .ready
         hasPresentedInitialSettings = true
     }
@@ -11227,7 +11455,7 @@ struct PitchTrackerView: View {
             templates: $templates,
             games: $games,
             joinedLiveSessions: $joinedLiveSessions,
-            pitchers: $pitchers,
+            pitchers: $ownPitchers,
             allPitches: allPitches,
             selectedTemplate: $selectedTemplate,
             codeShareInitialTab: $codeShareInitialTab,

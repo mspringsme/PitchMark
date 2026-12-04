@@ -634,7 +634,7 @@ extension AuthManager {
             completion(.success(existing))
             return
         }
-        createTeamInviteToken(teamId: teamId, roles: [.parent], multiUse: true) { result in
+        createTeamInviteToken(teamId: teamId, roles: [.parent], multiUse: true, teamName: team.name) { result in
             guard case .success(let token) = result else { return completion(result) }
             if let old = team.familyInviteToken, !old.isEmpty {
                 Firestore.firestore().collection("teamInviteTokens").document(old).delete()
@@ -645,7 +645,7 @@ extension AuthManager {
         }
     }
 
-    func createTeamInviteToken(teamId: String, roles: [TeamRole], multiUse: Bool = false,
+    func createTeamInviteToken(teamId: String, roles: [TeamRole], multiUse: Bool = false, teamName: String? = nil,
                                completion: @escaping (Result<String, Error>) -> Void) {
         guard let user = user else {
             completion(.failure(NSError(domain: "Auth", code: 401, userInfo: [NSLocalizedDescriptionKey: "Not signed in"])))
@@ -656,7 +656,7 @@ extension AuthManager {
         let ref = Firestore.firestore().collection("teamInviteTokens").document(token)
         // A Scheduler's invite is single-use for a week; the family code is
         // reusable for a season (TeamAccessRules).
-        let data: [String: Any] = [
+        var data: [String: Any] = [
             "teamId": teamId,
             "roles": roles.map { $0.rawValue },
             "createdByUid": user.uid,
@@ -664,6 +664,9 @@ extension AuthManager {
             "expiresAt": Timestamp(date: Date().addingTimeInterval(TeamAccessRules.inviteLifetime(multiUse: multiUse))),
             "multiUse": multiUse
         ]
+        // So a family waiting for approval can see which team they asked
+        // to join (they can't read the team yet).
+        if let teamName, !teamName.isEmpty { data["teamName"] = teamName }
 
         ref.setData(data) { error in
             if let error {

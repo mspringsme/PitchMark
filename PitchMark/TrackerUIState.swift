@@ -102,6 +102,8 @@ final class TrackerUIState: ObservableObject {
     @Published var newMyTeamName: String = ""
     @Published var showChooseBattersStep: Bool = false
     @Published var teamSetupShouldFlipSide: Bool = true
+    /// Quick lineup's opponent being made (JoinedTracking, 2026-12-02).
+    @Published var isCreatingQuickOpponent: Bool = false
     @Published var showQuickAddPlayerSheet: Bool = false
     @Published var quickAddPlayerName: String = ""
     /// Quick add's "Number only (no name)" (NumberOnlyName).
