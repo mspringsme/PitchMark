@@ -15,7 +15,7 @@ import XCTest
 final class ClipMarkReviewUITests: XCTestCase {
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-UITestDemo", "-UITestClipMarks"]
+        app.launchArguments = ["-UITestDemo", "-UITestClipMarks", "-UITestReviewEveryPitch"]
         app.launch()
         return app
     }

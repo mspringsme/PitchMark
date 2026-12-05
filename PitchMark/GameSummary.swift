@@ -54,6 +54,8 @@ struct GameSummary: Equatable {
         var kind: PlayKind
         var sentence: String
         var isMine: Bool
+        /// When it happened (the pitch's time) - the Plays & Clips order.
+        var at: Date = .distantPast
     }
 
     struct HitterLine: Equatable, Identifiable {
@@ -148,7 +150,7 @@ enum GameSummaryRules {
             plays.append(GameSummary.KeyPlay(
                 id: pitch.identity, inning: n, weBatted: place.weBat, kind: kind,
                 sentence: sentence(for: kind, pitch: pitch, inning: n, weBatted: place.weBat, input: input),
-                isMine: input.myPlayers.owns(pitch)))
+                isMine: input.myPlayers.owns(pitch), at: pitch.timestamp))
         }
         plays = childFirst(plays, mine: \.isMine)
 

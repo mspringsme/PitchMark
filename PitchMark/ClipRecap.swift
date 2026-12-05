@@ -49,6 +49,55 @@ enum ClipRecapRules {
     }
 }
 
+/// The summary's Plays & Clips (2026-12-04, user's call): key plays and
+/// this phone's clips in one list, in the order they happened. A clip
+/// tied to a play rides on that play's row; any other clip sits at the
+/// time it was filmed (its start).
+enum PlaysAndClips {
+    enum Item: Identifiable, Equatable {
+        case play(GameSummary.KeyPlay, clip: ClipTarget?)
+        case clip(Moment)
+
+        var id: String {
+            switch self {
+            case .play(let p, _): return "play-\(p.id)"
+            case .clip(let m): return "clip-\(m.id ?? "")"
+            }
+        }
+
+        static func == (a: Item, b: Item) -> Bool { a.id == b.id }
+    }
+
+    /// A standout's clip: the clip of one of their key plays - as the
+    /// batter (hitters) or the pitcher (pitchers).
+    static func standoutClip(playerId: String, isPitcher: Bool, plays: [GameSummary.KeyPlay],
+                             pitches: [PitchEvent], clips: [Moment]) -> ClipTarget? {
+        for play in plays {
+            guard let pitch = pitches.first(where: { $0.identity == play.id }),
+                  (isPitcher ? pitch.pitcherId : pitch.hitterId) == playerId,
+                  let found = ClipRecapRules.clip(forPitch: play.id, in: clips) else { continue }
+            return ClipTarget(momentId: found.moment.id ?? "", seconds: found.seconds)
+        }
+        return nil
+    }
+
+    /// When a clip started filming.
+    static func start(of moment: Moment) -> Date {
+        moment.createdAt.addingTimeInterval(-(moment.durationSeconds ?? 0))
+    }
+
+    static func timeline(plays: [GameSummary.KeyPlay], clips: [Moment]) -> [Item] {
+        var linked = Set<String>()
+        var items: [(Date, Item)] = plays.map { play in
+            let found = ClipRecapRules.clip(forPitch: play.id, in: clips)
+            if let id = found?.moment.id { linked.insert(id) }
+            return (play.at, .play(play, clip: found.map { ClipTarget(momentId: $0.moment.id ?? "", seconds: $0.seconds) }))
+        }
+        items += clips.filter { !linked.contains($0.id ?? "") }.map { (start(of: $0), .clip($0)) }
+        return items.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+}
+
 enum GameFolderRules {
     /// "Reds vs. Storm · Dec 5"
     static func bucketName(_ context: MomentGameContext) -> String {
@@ -229,7 +278,11 @@ enum ClipRecapDemo {
         context.batterName = "Maya"
         moment.gameContext = context
         moment.clipMarks = [ClipMark(id: "m1", kind: .hit, seconds: 9, pitchId: "gs-1")]
-        return [moment]
+        // One not tied to a play: it sits at the time it was filmed.
+        var loose = Moment(createdAt: Date().addingTimeInterval(-85_000), durationSeconds: 15, photoCount: 0)
+        loose.id = "ui-clip-2"
+        loose.gameContext = context
+        return [moment, loose]
     }
 
     static func videoURL(_ momentId: String) -> URL? { nil }

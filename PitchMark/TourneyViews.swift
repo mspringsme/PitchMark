@@ -1918,19 +1918,26 @@ private extension String {
 struct TourneyDirectionsRow: View {
     let place: TourneyPlace
     @Environment(\.openURL) private var openURL
+    /// This phone's usual map app, first and filled (2026-12-04).
+    @AppStorage(TourneyMapApp.preferredKey) private var preferredRaw = TourneyMapApp.apple.rawValue
 
     var body: some View {
+        let preferred = TourneyMapApp(rawValue: preferredRaw) ?? .apple
         HStack(spacing: 8) {
             Text("Directions").font(.caption).foregroundStyle(.secondary)
             Spacer(minLength: 0)
-            ForEach(TourneyMapApp.allCases) { app in
+            ForEach(TourneyMapApp.ordered(preferred: preferred)) { app in
                 if let url = app.directionsURL(to: place) {
-                    Button(app.title) { openURL(url) }
-                        .font(.caption.weight(.semibold))
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                    Button(app.title) {
+                        preferredRaw = app.rawValue
+                        openURL(url)
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.bordered)
+                    .tint(app == preferred ? Color.pitchMarkActiveGray : nil)
+                    .controlSize(.small)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 }
             }
         }
@@ -1944,9 +1951,12 @@ struct TourneyDirectionsMenu: View {
 
     var body: some View {
         Menu {
-            ForEach(TourneyMapApp.allCases) { app in
+            ForEach(TourneyMapApp.ordered(preferred: TourneyMapApp.preferred)) { app in
                 if let url = app.directionsURL(to: place) {
-                    Button(app.title) { openURL(url) }
+                    Button(app.title) {
+                        UserDefaults.standard.set(app.rawValue, forKey: TourneyMapApp.preferredKey)
+                        openURL(url)
+                    }
                 }
             }
         } label: {
@@ -2070,96 +2080,15 @@ struct TourneyProspectDetailView: View {
 
 // MARK: - Place search
 
+/// "Find a Place": the map-first picker (PlacePicker.swift, 2026-12-04).
+/// Kept under this name so every caller (games, tourneys, events, meet
+/// spots) gets it.
 struct TourneyPlaceSearchSheet: View {
     let initialQuery: String
     let onPick: (TourneyPlace) -> Void
 
-    @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-    @State private var results: [MKMapItem] = []
-    @State private var searching = false
-    @State private var message: String? = nil
-    @State private var manualName = ""
-    @State private var manualAddress = ""
-
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    HStack {
-                        TextField("Park, complex, hotel or address", text: $query)
-                            .submitLabel(.search)
-                            .onSubmit { Task { await search() } }
-                            .autocorrectionDisabled()
-                        if searching { ProgressView() }
-                    }
-                }
-                if let message {
-                    Text(message).font(.footnote).foregroundStyle(.secondary)
-                }
-                if !results.isEmpty {
-                    Section("Results") {
-                        ForEach(results, id: \.self) { item in
-                            Button {
-                                onPick(Self.place(from: item))
-                                dismiss()
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.name ?? "Place").foregroundStyle(.primary)
-                                    Text(Self.address(of: item)).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                }
-                Section {
-                    TextField("Name", text: $manualName)
-                    TextField("Address", text: $manualAddress)
-                    Button("Use Without a Map Pin") {
-                        onPick(TourneyPlace(name: manualName.trimmingCharacters(in: .whitespaces),
-                                            address: manualAddress.trimmingCharacters(in: .whitespaces)))
-                        dismiss()
-                    }
-                    .disabled(manualName.trimmingCharacters(in: .whitespaces).isEmpty
-                              && manualAddress.trimmingCharacters(in: .whitespaces).isEmpty)
-                } header: {
-                    Text("Or type it in")
-                } footer: {
-                    Text("Map apps will search for the name and address.")
-                }
-            }
-            .navigationTitle("Find a Place")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Search") { Task { await search() } }
-                        .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty || searching)
-                }
-            }
-            .task {
-                guard query.isEmpty else { return }
-                query = initialQuery
-                if !query.isEmpty { await search() }
-            }
-        }
-    }
-
-    private func search() async {
-        let text = query.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return }
-        searching = true
-        message = nil
-        defer { searching = false }
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = text
-        do {
-            results = try await MKLocalSearch(request: request).start().mapItems
-            if results.isEmpty { message = "Nothing found. Try another name, or type it in below." }
-        } catch {
-            results = []
-            message = "Couldn't search. Check your connection, or type it in below."
-        }
+        PlacePickerView(initialQuery: initialQuery, onPick: onPick)
     }
 
     static func address(of item: MKMapItem) -> String {

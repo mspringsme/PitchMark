@@ -104,6 +104,10 @@ final class TrackerUIState: ObservableObject {
     @Published var teamSetupShouldFlipSide: Bool = true
     /// Quick lineup's opponent being made (JoinedTracking, 2026-12-02).
     @Published var isCreatingQuickOpponent: Bool = false
+    /// "Saved · Undo · Edit" after an instant save (SavedPitchToast.swift).
+    @Published var savedPitchNotice: SavedPitchNotice? = nil
+    /// Edit from that toast: the review screen on the pitch it took back.
+    @Published var pitchToEditAfterSave: SavedPitchNotice? = nil
     @Published var showQuickAddPlayerSheet: Bool = false
     @Published var quickAddPlayerName: String = ""
     /// Quick add's "Number only (no name)" (NumberOnlyName).

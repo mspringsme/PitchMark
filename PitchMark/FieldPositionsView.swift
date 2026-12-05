@@ -39,8 +39,13 @@ struct FieldPositionsView: View {
         "LF": CGPoint(x: 0.20, y: 0.31),
         "CF": CGPoint(x: 0.50, y: 0.18),
         "RF": CGPoint(x: 0.80, y: 0.31),
-        "DH": CGPoint(x: 0.10, y: 0.87)
+        "DH": CGPoint(x: 0.10, y: 0.87),
+        "DP": CGPoint(x: 0.10, y: 0.87)
     ]
+    /// Softball (DP) or baseball (DH) - Pitch Replay's Sport, per phone.
+    @AppStorage(LineupSport.storageKey) private var sportRaw: String = LineupSport.softball.rawValue
+    @State private var showGuide = false
+    private var sport: LineupSport { LineupSport(rawValue: sportRaw) ?? .softball }
 
     var body: some View {
         NavigationStack {
@@ -49,7 +54,7 @@ struct FieldPositionsView: View {
                     let side = min(proxy.size.width, proxy.size.height)
                     ZStack {
                         FieldBackground()
-                        ForEach(LineupFieldPositions.choices, id: \.self) { position in
+                        ForEach(LineupFieldPositions.choices(for: sport), id: \.self) { position in
                             if let point = Self.spots[position] {
                                 spot(position)
                                     .position(x: point.x * side, y: point.y * side)
@@ -86,8 +91,12 @@ struct FieldPositionsView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
+                ToolbarItem(placement: .topBarLeading) {
+                    LineupRulesButton(sport: sport) { showGuide = true }
+                }
             }
         }
+        .appSheet(isPresented: $showGuide, chrome: .handle) { LineupRulesGuideView() }
     }
 
     private var unplaced: [JerseyCell] {
@@ -236,5 +245,70 @@ private struct FieldDiagram: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .allowsHitTesting(false)
+    }
+}
+
+
+/// The lineup sheet's "i": "DP/Flex" (softball) or "DH" (baseball).
+struct LineupRulesButton: View {
+    let sport: LineupSport
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Text(sport == .softball ? "DP/Flex" : "DH")
+                    .font(.caption.weight(.bold))
+                Image(systemName: "info.circle")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 8)
+            .frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(.systemGray5)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(sport == .softball ? "DP and Flex help" : "DH help")
+        .accessibilityIdentifier("lineup.rulesInfo")
+    }
+}
+
+/// How to use DP/Flex or DH before and during a game, and how to tell the
+/// umpire (LineupRulesGuide). Softball / Baseball here is the same setting
+/// as Pitch Replay's.
+struct LineupRulesGuideView: View {
+    @AppStorage(LineupSport.storageKey) private var sportRaw: String = LineupSport.softball.rawValue
+    @Environment(\.dismiss) private var dismiss
+    private var sport: LineupSport { LineupSport(rawValue: sportRaw) ?? .softball }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Picker("Sport", selection: $sportRaw) {
+                        ForEach(LineupSport.allCases) { Text($0.label).tag($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("lineup.sport")
+                } footer: {
+                    Text(sport == .softball
+                         ? "Softball lineups offer DP and Flex."
+                         : "Baseball lineups offer DH.")
+                }
+                ForEach(LineupRulesGuide.sections(for: sport)) { section in
+                    Section(section.title) {
+                        ForEach(section.points, id: \.self) { point in
+                            Text(point).font(.subheadline)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(sport == .softball ? "DP / Flex" : "Designated Hitter")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .accessibilityIdentifier("lineup.rulesGuide")
+        }
     }
 }

@@ -15,7 +15,7 @@ final class ResultSheetButtonsUITests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-UITestDemo"]
+        app.launchArguments = ["-UITestDemo", "-UITestReviewEveryPitch"]
         app.launch()
     }
 
@@ -66,7 +66,7 @@ final class ReviewSaveSpotUITests: XCTestCase {
     func testReviewSaveOpensOnSaveResultsSpot() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-UITestDemo"]
+        app.launchArguments = ["-UITestDemo", "-UITestReviewEveryPitch"]
         app.launch()
         let chip = app.buttons["4 Seam"]
         XCTAssertTrue(chip.waitForExistence(timeout: 15))

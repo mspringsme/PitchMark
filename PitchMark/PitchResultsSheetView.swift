@@ -1275,6 +1275,9 @@ struct PitchResultSheetView: View {
     let lineupBatters: [JerseyCell]
     let selectedPitcherId: String?
     let saveAction: (PitchEvent) -> Void
+    /// Saved without the review (PitchSaveReview, 2026-12-04): the tracker
+    /// shows "Saved · Undo · Edit". Nil = always review (e.g. editing).
+    var onSavedWithoutReview: ((PitchEvent) -> Void)? = nil
     let template: PitchTemplate?
     let pitcherName: String?
     var onMissingLocation: (() -> Void)? = nil
@@ -1833,6 +1836,22 @@ struct PitchResultSheetView: View {
         }
 
         event.logDebugPayload()
+        // Save at once unless the play probably needs a look (user's call
+        // 2026-12-04: A, with C as a safety net).
+        if let onSavedWithoutReview, !PitchSaveReview.needsReview(PitchSaveReview.Facts(
+            runnersOn: !basesBefore.isEmpty,
+            batterAutoPlaced: batterAutoPlaced,
+            outsMade: event.play?.outs ?? 0,
+            fieldersCredited: !(event.fieldingOuts ?? []).isEmpty,
+            canCreditFielders: !defense.isEmpty,
+            countEndsAtBat: terminal == .walk || terminal == .strikeout,
+            countChangedByHand: countDraft.manualOverride != nil
+        )) {
+            let saved = SavedPlayReviewSheetView.untouchedReview(event)
+            commitReviewedSavedPlayEvent(saved)
+            onSavedWithoutReview(saved)
+            return
+        }
         savedPlayReviewEvent = event
         savedPlayReviewTitle = "Save Pitch"
         savedPlayReviewSummaryLines = outcomeSummaryLines(for: event)
@@ -3051,5 +3070,39 @@ enum PitchResultSaveGate {
             || outcome == "Out"
             || (safe && !batterPlayUnfinished)
         return primary && !hasRunnerConflict
+    }
+}
+
+
+/// When Save Result still shows the review (2026-12-04, user's call: save
+/// at once with Undo, and review only when a play probably needs a look).
+enum PitchSaveReview {
+    struct Facts: Equatable {
+        var runnersOn = false
+        /// The batter (or a forced runner) was placed for the scorer.
+        var batterAutoPlaced = false
+        var outsMade = 0
+        var fieldersCredited = false
+        /// The defense is known, so fielders can be credited.
+        var canCreditFielders = false
+        /// The count reached a walk or a strikeout.
+        var countEndsAtBat = false
+        var countChangedByHand = false
+    }
+
+    /// UI tests of the review screen itself keep it for every pitch.
+    static var reviewsEveryPitch: Bool {
+        ProcessInfo.processInfo.arguments.contains("-UITestReviewEveryPitch")
+    }
+
+    static func needsReview(_ facts: Facts) -> Bool {
+        if reviewsEveryPitch { return true }
+        // A runner's move was guessed.
+        if facts.runnersOn && facts.batterAutoPlaced { return true }
+        // An out with runners on and nobody credited, when someone could be.
+        if facts.outsMade > 0 && facts.runnersOn && facts.canCreditFielders && !facts.fieldersCredited { return true }
+        // A walk or strikeout reached through a count changed by hand.
+        if facts.countEndsAtBat && facts.countChangedByHand { return true }
+        return false
     }
 }

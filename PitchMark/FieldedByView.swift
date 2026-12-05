@@ -164,18 +164,20 @@ struct FieldedByView: View {
         let names = positions.compactMap { playerByPosition[$0] }
         let who = names.count == positions.count && !names.isEmpty ? " (\(names.joined(separator: ", ")))" : ""
         return Button(action: action) {
-            HStack(spacing: 6) {
+            // Bigger (2026-12-04, user: the hint's text was too small).
+            HStack(spacing: 8) {
                 Image(systemName: "lightbulb")
                 Text("Suggested \(notation)\(who)")
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
                 Spacer(minLength: 4)
                 Text("Tap to use")
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .font(.body.weight(.semibold))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(Color.pitchMarkActiveGray.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))

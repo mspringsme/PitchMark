@@ -14,7 +14,7 @@ import XCTest
 final class BatterPromptUITests: XCTestCase {
     func testTheNoBatterPromptListsOnlyTheTeamAtBat() {
         let app = XCUIApplication()
-        app.launchArguments = ["-UITestDemo", "-UITestBench", "-UITestNoBatter"]
+        app.launchArguments = ["-UITestDemo", "-UITestBench", "-UITestNoBatter", "-UITestReviewEveryPitch"]
         app.launch()
 
         let chip = app.buttons["4 Seam"]

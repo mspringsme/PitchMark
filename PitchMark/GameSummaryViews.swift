@@ -123,22 +123,35 @@ struct GameSummarySection: View {
             Section("Line Score") {
                 LineScoreView(innings: summary.innings, ourTeamName: ourTeamName, opponentName: opponentName)
             }
-            if !summary.keyPlays.isEmpty {
-                Section("Key Plays") {
-                    ForEach(summary.keyPlays) { play in
-                        KeyPlayRow(play: play, pitch: allPitches.first { $0.identity == play.id }, allPitches: allPitches,
-                                   clip: ClipRecapRules.clip(forPitch: play.id, in: clips)
-                                       .map { ClipTarget(momentId: $0.moment.id ?? "", seconds: $0.seconds) })
+            // Key plays and clips together, in the order they happened
+            // (2026-12-04); a clip tied to a play is on that play's row.
+            let timeline = PlaysAndClips.timeline(plays: summary.keyPlays, clips: clips)
+            if !timeline.isEmpty {
+                Section("Plays & Clips") {
+                    ForEach(timeline) { item in
+                        switch item {
+                        case .play(let play, let clip):
+                            KeyPlayRow(play: play, pitch: allPitches.first { $0.identity == play.id },
+                                       allPitches: allPitches, clip: clip)
+                        case .clip(let moment):
+                            ClipTimelineRow(moment: moment) {
+                                openClip?(ClipTarget(momentId: moment.id ?? "", seconds: 0))
+                            }
+                        }
                     }
                 }
             }
             if !summary.hitters.isEmpty || !summary.pitchers.isEmpty || summary.topFielder != nil {
                 Section("Standouts") {
                     ForEach(summary.hitters.prefix(3)) { hitter in
-                        standout(hitter.name, hitter.text, systemImage: "figure.baseball", mine: hitter.isMine)
+                        standout(hitter.name, hitter.text, systemImage: "figure.baseball", mine: hitter.isMine,
+                                 clip: PlaysAndClips.standoutClip(playerId: hitter.id, isPitcher: false, plays: summary.keyPlays,
+                                                                  pitches: allPitches, clips: clips))
                     }
                     ForEach(summary.pitchers) { pitcher in
-                        standout(pitcher.name, pitcher.text, systemImage: "baseball", mine: pitcher.isMine)
+                        standout(pitcher.name, pitcher.text, systemImage: "baseball", mine: pitcher.isMine,
+                                 clip: PlaysAndClips.standoutClip(playerId: pitcher.id, isPitcher: true, plays: summary.keyPlays,
+                                                                  pitches: allPitches, clips: clips))
                     }
                     if let fielder = summary.topFielder {
                         standout(fielder.name, fielder.text, systemImage: "baseball.diamond.bases", mine: false)
@@ -146,13 +159,19 @@ struct GameSummarySection: View {
                 }
             }
         }
-        GameClipsSection(clips: clips, open: Binding(get: { nil }, set: { target in
-            if let target { openClip?(target) }
-        }))
+        if !summary.hasPlay, !clips.isEmpty {
+            // No plays recorded yet: just this phone's clips.
+            Section("Plays & Clips") {
+                ForEach(clips, id: \.id) { moment in
+                    ClipTimelineRow(moment: moment) { openClip?(ClipTarget(momentId: moment.id ?? "", seconds: 0)) }
+                }
+            }
+        }
     }
 
-    private func standout(_ name: String, _ text: String, systemImage: String, mine: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+    private func standout(_ name: String, _ text: String, systemImage: String, mine: Bool,
+                          clip: ClipTarget? = nil) -> some View {
+        HStack(alignment: .center) {
             Label(name, systemImage: systemImage)
                 .font(.subheadline.weight(mine ? .bold : .semibold))
             Spacer()
@@ -160,8 +179,18 @@ struct GameSummarySection: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.trailing)
+            // Their play on video, when a clip is tied to it (2026-12-04).
+            if let clip, let openClip {
+                Button { openClip(clip) } label: {
+                    Image(systemName: "video.fill").foregroundStyle(.primary)
+                }
+                .buttonStyle(.bordered)
+                .tint(Color.pitchMarkActiveGray)
+                .accessibilityLabel("\(name)'s clip")
+                .accessibilityIdentifier("summary.standoutClip")
+            }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("summary.standout")
     }
 }
@@ -215,28 +244,29 @@ struct KeyPlayRow: View {
             Text(play.sentence)
                 .font(.subheadline.weight(play.isMine ? .semibold : .regular))
                 .frame(maxWidth: .infinity, alignment: .leading)
+            // Compact icons, so the sentence keeps the room.
             if let clip, let openClip {
                 Button {
                     openClip(clip)
                 } label: {
-                    Label("Clip", systemImage: "video.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
+                    Image(systemName: "video.fill").foregroundStyle(.primary)
+                        .frame(width: 22, height: 22)
                 }
                 .buttonStyle(.bordered)
                 .tint(Color.pitchMarkActiveGray)
+                .accessibilityLabel("Clip")
                 .accessibilityIdentifier("summary.clip")
             }
             if let pitch, let replay, replay.canReplay(pitch, allPitches) {
                 Button {
                     replay.open(pitch, allPitches)
                 } label: {
-                    Label("Replay", systemImage: "play.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
+                    Image(systemName: "play.fill").foregroundStyle(.primary)
+                        .frame(width: 22, height: 22)
                 }
                 .buttonStyle(.bordered)
                 .tint(Color.pitchMarkActiveGray)
+                .accessibilityLabel("Replay")
                 .accessibilityIdentifier("summary.replay")
             }
         }
@@ -291,5 +321,31 @@ enum GameSummaryDemo {
             pitch(1, outcome: "2B", hitter: "h-maya", pitcher: "p-storm", fielding: "storm", play: double),
             pitch(2, outcome: "Out", hitter: nil, pitcher: "p-juju", fielding: "ui-reds", play: dp)
         ]
+    }
+}
+
+
+/// A clip in Plays & Clips that isn't tied to a play.
+struct ClipTimelineRow: View {
+    let moment: Moment
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(alignment: .top, spacing: 10) {
+                Text(PlaysAndClips.start(of: moment).formatted(date: .omitted, time: .shortened))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 54, alignment: .leading)
+                Image(systemName: "video.fill").foregroundStyle(.secondary)
+                Text(moment.gameContext?.batterName.map { "Clip · \($0) at bat" } ?? "Clip")
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "play.circle").foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("summary.yourClip")
     }
 }

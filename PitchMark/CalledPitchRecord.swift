@@ -580,6 +580,23 @@ struct SavedPlayReviewSheetView: View {
         _draftHit = State(initialValue: isHit)
     }
 
+    /// What Save on an untouched review saves - the instant save
+    /// (PitchSaveReview, 2026-12-04) goes through exactly this, so skipping
+    /// the review can't save anything different.
+    static func untouchedReview(_ event: PitchEvent) -> PitchEvent {
+        let shown = ReviewCount.initial(for: event)
+        let outcome = (event.outcome ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let isWalk = outcome.caseInsensitiveCompare("Walk") == .orderedSame || outcome == "BB"
+        let forcesStrike = PitchEventEdit.reviewStartsAsStrike(event)
+        return buildSavedPlayReviewedEvent(
+            from: event, balls: shown.balls, strikes: shown.strikes,
+            isStrike: event.isStrike || forcesStrike,
+            isBall: forcesStrike ? false : (event.isBall ?? !event.isStrike),
+            strikeLooking: event.strikeLooking, strikeSwinging: event.strikeSwinging,
+            wildPitch: event.wildPitch, passedBall: event.passedBall,
+            countsAsWalk: isWalk, countsAsHit: pitchEventIsCreditedHit(event))
+    }
+
     private var countText: String {
         "\(draftBalls)-\(draftStrikes)"
     }
@@ -2014,6 +2031,13 @@ struct PitchEventDetailPopover: View {
     /// The whole new map after a position change. nil = read-only (an
     /// assistant, or no game).
     var onFieldPositionsChanged: (([UUID: String]) -> Void)? = nil
+    /// Players who field but don't bat - softball's Flex, or the pitcher a
+    /// DH bats for (LineupFieldPositions, 2026-12-04). Recorded, not
+    /// enforced. nil callback = read-only.
+    var notBattingBatterIds: Set<UUID> = []
+    var onNotBattingChanged: ((Set<UUID>) -> Void)? = nil
+    @AppStorage(LineupSport.storageKey) private var lineupSportRaw: String = LineupSport.softball.rawValue
+    @State private var showLineupRulesGuide = false
     @State private var batterNotes: String = ""
     @State private var isBatterNotesFocused: Bool = false
     // Spray chart starts collapsed: it's a 330pt block, and the batters and
@@ -2107,19 +2131,22 @@ struct PitchEventDetailPopover: View {
     @ViewBuilder
     private func fieldPositionButton(for cell: JerseyCell, teamCellIds: Set<UUID>) -> some View {
         let current = fieldPositionByBatterId[cell.id]
-        let label = Text(current ?? "Pos")
+        let sport = LineupSport(rawValue: lineupSportRaw) ?? .softball
+        let bats = !notBattingBatterIds.contains(cell.id)
+        let shown = LineupFieldPositions.label(position: current, bats: bats, sport: sport)
+        let label = Text(shown ?? "Pos")
             .font(.caption.weight(.bold))
-            .foregroundStyle(current == nil ? Color.secondary : Color.primary)
+            .foregroundStyle(shown == nil ? Color.secondary : Color.primary)
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .frame(width: 34, height: 26)
+            .minimumScaleFactor(0.6)
+            .frame(width: bats ? 34 : 64, height: 26)
             .background(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .fill(Color(.systemGray5))
             )
         if let onFieldPositionsChanged {
             Menu {
-                ForEach(LineupFieldPositions.choices, id: \.self) { position in
+                ForEach(LineupFieldPositions.choices(for: sport), id: \.self) { position in
                     Button {
                         onFieldPositionsChanged(LineupFieldPositions.assign(
                             position, to: cell.id, in: fieldPositionByBatterId, teamCellIds: teamCellIds
@@ -2129,6 +2156,22 @@ struct PitchEventDetailPopover: View {
                             Label(position, systemImage: "checkmark")
                         } else {
                             Text(position)
+                        }
+                    }
+                }
+                // Fields but doesn't bat (recorded, not enforced).
+                if let onNotBattingChanged {
+                    Divider()
+                    Button {
+                        var ids = notBattingBatterIds
+                        if bats { ids.insert(cell.id) } else { ids.remove(cell.id) }
+                        onNotBattingChanged(ids)
+                    } label: {
+                        if bats {
+                            Label(sport == .softball ? "Flex - Not Batting" : "Not Batting (DH bats)",
+                                  systemImage: "figure.baseball")
+                        } else {
+                            Label("Batting Again", systemImage: "checkmark")
                         }
                     }
                 }
@@ -2178,6 +2221,9 @@ struct PitchEventDetailPopover: View {
                 .accessibilityLabel("Field positions")
                 orderArrow("chevron.up", label: "Move batter up", target: up, moving: moving)
                 orderArrow("chevron.down", label: "Move batter down", target: down, moving: moving)
+                LineupRulesButton(sport: LineupSport(rawValue: lineupSportRaw) ?? .softball) {
+                    showLineupRulesGuide = true
+                }
             }
         }
         .padding(.horizontal, 4)
@@ -2371,6 +2417,7 @@ struct PitchEventDetailPopover: View {
             .frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .appSheet(isPresented: $showLineupRulesGuide, chrome: .handle) { LineupRulesGuideView() }
         .appSheet(item: $fieldPositionsTarget, chrome: .handle) { target in
             // The team's current cells, so a change made since opening
             // shows; falls back to the snapshot taken on tap.

@@ -13,7 +13,7 @@ final class CardsSheetUITests: XCTestCase {
     func testFilterButtonClearsTheCloseButton() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-UITestDemo"]
+        app.launchArguments = ["-UITestDemo", "-UITestReviewEveryPitch"]
         app.launch()
         // A saved pitch, so there's a last result to open.
         app.buttons["4 Seam"].pickChip()

@@ -15,7 +15,7 @@ final class ResultSheetCountUITests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-UITestDemo"]
+        app.launchArguments = ["-UITestDemo", "-UITestReviewEveryPitch"]
         app.launch()
     }
 

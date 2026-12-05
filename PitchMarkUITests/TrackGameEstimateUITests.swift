@@ -20,7 +20,7 @@ final class TrackGameEstimateUITests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-UITestDemo"]
+        app.launchArguments = ["-UITestDemo", "-UITestReviewEveryPitch"]
         app.launch()
         XCTAssertTrue(keyMenu.waitForExistence(timeout: 15))
     }

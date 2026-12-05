@@ -3471,6 +3471,13 @@ struct PitchTrackerView: View {
     /// side's roster - a cell with no roster link at all (added before
     /// Us/Them existed, or just a bare jersey number typed in) always
     /// shows, so nothing already on a coach's lineup silently vanishes.
+    /// The batting order shown and walked: minus anyone marked as not
+    /// batting - a Flex, or a pitcher a DH bats for (2026-12-04).
+    private var battingJerseyCells: [JerseyCell] {
+        LineupFieldPositions.batting(visibleJerseyCells,
+                                     notBatting: LineupFieldPositions.notBatting(activeGameForBatterSetup?.fieldPositionByBatterId))
+    }
+
     private var visibleJerseyCells: [JerseyCell] {
         SideScope.visibleCells(jerseyCells, links: hitterIdByJerseyCellId, battingHitterIds: currentBattingHitterIds)
     }
@@ -5753,11 +5760,21 @@ struct PitchTrackerView: View {
 
     /// The gear sheet's field positions: the local Game first, so the sheet
     /// shows the change at once, then a targeted write (owner only).
-    private func saveFieldPositions(_ positions: [UUID: String]) {
+    /// Who fields but doesn't bat (Flex / a pitcher with a DH): saved in
+    /// the same map as positions, through the same path.
+    private func saveNotBatting(_ ids: Set<UUID>) {
+        guard let gid = selectedGameId,
+              let index = games.firstIndex(where: { $0.id == gid }) else { return }
+        saveFieldPositions(LineupFieldPositions.decode(games[index].fieldPositionByBatterId), notBatting: ids)
+    }
+
+    private func saveFieldPositions(_ positions: [UUID: String], notBatting: Set<UUID>? = nil) {
         guard let gid = selectedGameId,
               let index = games.firstIndex(where: { $0.id == gid }) else { return }
         let before = LineupFieldPositions.decode(games[index].fieldPositionByBatterId)
-        let stored = LineupFieldPositions.encode(positions)
+        // A position change keeps who isn't batting.
+        let keepNotBatting = notBatting ?? LineupFieldPositions.notBatting(games[index].fieldPositionByBatterId)
+        let stored = LineupFieldPositions.encode(positions, notBatting: keepNotBatting)
         games[index].fieldPositionByBatterId = stored
         installPitchersPlacedAtP(old: before, new: positions)
         guard !isDemoMode else { return }
@@ -6000,6 +6017,8 @@ struct PitchTrackerView: View {
             scoreSegment(label: sideLabel(for: .away, maxLength: 7), value: themBinding.wrappedValue, identifier: "score.away")
         }
         .foregroundStyle(.black)
+        // "Saved · Undo · Edit" right over this bar after a play.
+        .overlay { SavedPitchToastBar(ui: ui, onUndo: { undoLastPitch() }) }
     }
 
     private var countDisplaySegment: some View {
@@ -8536,7 +8555,7 @@ struct PitchTrackerView: View {
                         ScrollView(.vertical, showsIndicators: false) {
                             AnyView(
                                 VStack(spacing: 6) {
-                            ForEach(visibleJerseyCells) { cell in
+                            ForEach(battingJerseyCells) { cell in
                                 JerseyRow(
                                     cell: cell,
                                     jerseyCells: $jerseyCells,
@@ -9719,7 +9738,7 @@ struct PitchTrackerView: View {
         syncCountFromComposer(balls: 0, strikes: 0)
         let savedJersey = event.opponentJersey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !savedJersey.isEmpty else { return }
-        let cells = visibleJerseyCells
+        let cells = battingJerseyCells
         guard !cells.isEmpty else { return }
 
         let currentIndex: Int? = {
@@ -11427,6 +11446,10 @@ struct PitchTrackerView: View {
             saveAction: { event in
                 persistPitchEvent(event)
             },
+            // Saved at once: "Saved · Undo · Edit" (SavedPitchToast.swift).
+            onSavedWithoutReview: { event in
+                ui.savedPitchNotice = SavedPitchNotice(event: event)
+            },
             template: selectedTemplate,
             pitcherName: pitchers.first(where: { $0.id == selectedPitcherId })?.name,
             onMissingLocation: {
@@ -12694,6 +12717,7 @@ struct PitchTrackerView: View {
                 .fixedAppDynamicType()
             }
             .modifier(KeyReminderPresenter(ui: ui))
+            .modifier(SavedPitchToastPresenter(ui: ui, onPutBack: { persistPitchEvent($0) }))
             .onChange(of: ui.noKeyChosenCount) { _, _ in
                 rememberKeyChoice(.noKey)
             }
@@ -12893,6 +12917,11 @@ struct PitchTrackerView: View {
                     // A partner sets positions too, through the room.
                     onFieldPositionsChanged: (isGame && (isOwnerForActiveGame || activeLiveId != nil))
                         ? { positions in saveFieldPositions(positions) }
+                        : nil,
+                    // Flex / a pitcher a DH bats for (2026-12-04).
+                    notBattingBatterIds: LineupFieldPositions.notBatting(activeGameForBatterSetup?.fieldPositionByBatterId),
+                    onNotBattingChanged: (isGame && (isOwnerForActiveGame || activeLiveId != nil))
+                        ? { ids in saveNotBatting(ids) }
                         : nil
                 )
                 .modifier(LineupPlayerSheets(

@@ -1702,6 +1702,53 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
   feed's own event (`CardReplayRules.fieldPlan`), so they play what a
   follower sees. Set by `CardReplayPresenter`; the Display never sets it.
 
+## DH / DP-Flex and saving pitches at once (2026-12-04)
+
+- **DH (baseball) and DP/Flex (softball), recorded not enforced**
+  (LineupFieldPositions.swift, shared with Display). Sport = Pitch
+  Replay's Softball/Baseball (`LineupSport`, key `pitchReplaySport`, per
+  phone). Positions offer DP (softball) or DH (baseball); a position menu
+  marks a player as not batting ("Flex - Not Batting" / "Not Batting (DH
+  bats)"), stored as a `~nb` suffix in `fieldPositionByBatterId` so it
+  saves and rides the room with positions (`decode` strips it; older
+  builds drop that player's position). The At Bat scroll and next-batter
+  use `battingJerseyCells`; defense already leaves DH/DP out and keeps the
+  Flex. The lineup sheet and Field Positions view have a "DP/Flex ⓘ" /
+  "DH ⓘ" button (`LineupRulesButton`) opening `LineupRulesGuideView`:
+  before / during the game / telling the umpire / rules vary.
+- **Save Result saves at once** (user's call A + C, `PitchSaveReview`):
+  the result goes through `SavedPlayReviewSheetView.untouchedReview`
+  (exactly what an untouched review saves) and the tracker shows "Saved ·
+  Undo · Edit" for 6 s (SavedPitchToast.swift). Undo = Undo Last Pitch;
+  Edit takes it back and opens the review on it (Save or Back puts one
+  pitch back). The review still opens for a guessed runner move with
+  runners on, an out with runners on and no fielder credited (when a
+  defense is set), or a walk/K reached through a hand-changed count.
+  Editing a saved pitch from its card always reviews. UI tests of the
+  review screen pass `-UITestReviewEveryPitch`.
+
+## Find a Place, toast bar, Plays & Clips (2026-12-04, second round)
+
+- **Find a Place is map-first** (PlacePicker.swift; `TourneyPlaceSearchSheet`
+  wraps it so every caller gets it): Apple Maps search as you type
+  (`MKLocalSearchCompleter`, biased to the map's region), results as
+  pins, long-press to drop a pin (reverse-geocoded), Recent places
+  (`RecentPlaces`, per phone), **Paste Google Maps Link** (user's option
+  2 - no Google SDK/key: `GoogleMapsLink` reads !3d!4d / @lat,lng / q=
+  coordinates and /place/NAME; short links are followed first), Type It
+  In. Location is used only if already allowed; else it opens on the
+  last place. Directions remember the phone's map app
+  (`TourneyMapApp.preferred`, first and tinted).
+- **"Saved · Undo · Edit" covers the count / Cards / score bar exactly**
+  (`SavedPitchToastBar`, an overlay on `gameOverlayHeaderRow`), big shadow;
+  the edit screen stays at the root (`SavedPitchToastPresenter`).
+- Fielded by hints are body-size text now.
+- **Summary: Key Plays and clips are one chronological "Plays & Clips"**
+  (`PlaysAndClips.timeline`): a clip tied to a play rides its row; other
+  clips sit at their filming start. Standout lines get a clip button
+  when one of their key plays has a clip (`standoutClip`). Row buttons
+  are compact icons.
+
 ## Game summary (2026-12-03, step 1)
 
 - **Shown whenever a game has recorded play** (user's call, not only
