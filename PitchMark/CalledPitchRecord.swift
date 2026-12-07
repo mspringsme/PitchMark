@@ -2226,8 +2226,6 @@ struct PitchEventDetailPopover: View {
                 LineupRulesButton(sport: LineupSport(rawValue: lineupSportRaw) ?? .softball) {
                     showLineupRulesGuide = true
                 }
-                Spacer(minLength: 0)
-                GuideLink(article: "lineup-gear-sheet", compact: true)
             }
         }
         .padding(.horizontal, 4)
@@ -2699,9 +2697,13 @@ struct PitchEventDetailPopover: View {
         let showsGroups = lineupGroups.count > 1 || lineupGroups.contains { !$0.bench.isEmpty || !$0.archivedNames.isEmpty }
         if !lineupBatters.isEmpty || showsGroups {
             VStack(alignment: .leading, spacing: 10) {
-                if canSelectPlayers {
-                    HStack {
-                        Spacer()
+                // The Guide's "?" sits up here, once for the sheet: in each
+                // team's Position / Order row it made two columns wider
+                // than the screen and clipped the whole sheet (2026-12-07).
+                HStack {
+                    Spacer()
+                    GuideLink(article: "lineup-gear-sheet", compact: true)
+                    if canSelectPlayers {
                         Button(isSelectingPlayers ? "Done" : "Select") {
                             batchSelection = LineupBatchSelection()
                             isSelectingPlayers.toggle()
