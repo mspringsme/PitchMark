@@ -2317,6 +2317,21 @@ private struct TeamPageHarness: View {
             store.startTeams([.init(id: "t-Reds", name: "Reds 16U B", canEdit: canEdit)])
             var t = sample
             t.teamId = "t-Reds"
+            if ProcessInfo.processInfo.arguments.contains("-UITestFinalScores") {
+                // The sample's games are at 9 am and 1 pm today: after 1 pm
+                // its Storm game turned past with no final, a second "Add
+                // final" the test didn't expect (2026-12-05). Two days on,
+                // they're never past.
+                let ahead: TimeInterval = 2 * 86_400
+                t.startDate.addTimeInterval(ahead)
+                t.endDate.addTimeInterval(ahead)
+                t.games = t.games.map { game in
+                    var g = game
+                    g.time.addTimeInterval(ahead)
+                    g.arriveAt = g.arriveAt?.addingTimeInterval(ahead)
+                    return g
+                }
+            }
             store.save(t)
             // `-UITestFinalScores` (2026-12-01): a won Game (counts), a past
             // Game with no final yet, and a lost Scrimmage (never counts).

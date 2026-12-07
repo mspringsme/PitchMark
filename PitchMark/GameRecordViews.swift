@@ -94,6 +94,7 @@ struct FinalScoreSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { GuideLink(article: "final-scores") }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         onSave(FinalScoreAnswer(final: FinalScore(ours: us, theirs: them),

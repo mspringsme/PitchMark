@@ -692,10 +692,12 @@ struct SavedPlayReviewSheetView: View {
     }
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(reviewHeaderText)
                 .font(.title2.weight(.semibold))
                 .foregroundColor(.primary)
+            Spacer(minLength: 0)
+            GuideLink(article: "undo-edit-review", compact: true)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
     }
@@ -2224,6 +2226,8 @@ struct PitchEventDetailPopover: View {
                 LineupRulesButton(sport: LineupSport(rawValue: lineupSportRaw) ?? .softball) {
                     showLineupRulesGuide = true
                 }
+                Spacer(minLength: 0)
+                GuideLink(article: "lineup-gear-sheet", compact: true)
             }
         }
         .padding(.horizontal, 4)

@@ -555,7 +555,7 @@ struct SettingsView: View {
     @State private var requiresDeleteRecentLogin = false
     @FocusState private var isDeleteConfirmationFocused: Bool
     @State private var showAccountActionsSheet = false
-    @State private var showLearnPitchMark = false
+    @State private var showGuide = false
     @State private var showSoundCreditsSheet = false
     @State private var activeGameIdValue: String? = nil
     @State private var showMoreAccountActionsSheet = false
@@ -3999,20 +3999,21 @@ struct SettingsView: View {
             Button {
                 showAccountActionsSheet = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                    showLearnPitchMark = true
+                    showGuide = true
                 }
             } label: {
                 HStack {
-                    Image(systemName: "play.rectangle")
+                    Image(systemName: "book")
                         .foregroundStyle(.blue)
-                    Text("Learn PitchMark")
+                    Text("Guide")
                         .font(.headline)
                     Spacer()
                 }
                 .padding(.horizontal)
                 .contentShape(Rectangle())
             }
-            .accessibilityHint("Opens PitchMark tutorial videos.")
+            .accessibilityIdentifier("account.guide")
+            .accessibilityHint("Opens the PitchMark Guide: how to use every feature.")
 
             Button {
                 let current = authManager.userEmail
@@ -4629,10 +4630,7 @@ struct SettingsView: View {
                 accountActionsSheetView
                     .fixedAppDynamicType()
             }
-            .fullScreenCover(isPresented: $showLearnPitchMark) {
-                LearnPitchMarkView()
-                    .fixedAppDynamicType()
-            }
+            .modifier(GuidePresenter(isPresented: $showGuide))
             .appSheet(isPresented: $showSoundCreditsSheet, chrome: .handle) {
                 NavigationView {
                     SoundCreditsView()
@@ -6415,76 +6413,36 @@ struct PitcherStatsSheetView: View {
                 .font(.headline)
                 .padding(.horizontal)
 
-            HStack(spacing: 12) {
-                statCard(title: "Total", value: "\(totalCount)")
-                statCard(title: "Strike %", value: "\(strikePercent)%")
-                statCard(title: "Ball %", value: "\(ballPercent)%")
-            }
-            .padding(.horizontal)
-
-            HStack(spacing: 12) {
-                Button {
-                    summaryDetail = .swingK
-                } label: {
-                    statCard(title: "Swing K", value: "\(swingingStrikeCount)")
-                        .overlay(alignment: .bottomTrailing) {
-                            Image(systemName: "chevron.down")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundColor(.secondary)
-                                .padding(10)
-                        }
+            // A list, not tiles (2026-12-05, user's call): one row per
+            // number, the ones that open details marked with a chevron.
+            VStack(spacing: 0) {
+                summaryListRow("Total Pitches", "\(totalCount)")
+                summaryListRow("Strike %", "\(strikePercent)%")
+                summaryListRow("Ball %", "\(ballPercent)%")
+                // Every strikeout is swinging or looking (PitchStatsCalculator),
+                // so the total always matches the two rows under it.
+                summaryListRow("Strikeouts", "\(swingingStrikeCount + lookingStrikeCount)")
+                summaryListRow("Swing K", "\(swingingStrikeCount)") { summaryDetail = .swingK }
+                summaryListRow("Look ꓘ", "\(lookingStrikeCount)") { summaryDetail = .lookK }
+                if hasLocationAnalytics {
+                    summaryListRow("Hit-Spot %", "\(hitSpotPercent)%") { summaryDetail = .hitSpot }
+                } else {
+                    summaryListRow("Hit-Spot %", "Coach data")
+                        .opacity(0.45)
                 }
-                .buttonStyle(.plain)
-
-                Button {
-                    summaryDetail = .lookK
-                } label: {
-                    statCard(title: "Look ꓘ", value: "\(lookingStrikeCount)")
-                        .overlay(alignment: .bottomTrailing) {
-                            Image(systemName: "chevron.down")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundColor(.secondary)
-                                .padding(10)
-                        }
-                }
-                .buttonStyle(.plain)
-
-                Group {
-                    if hasLocationAnalytics {
-                        Button {
-                            summaryDetail = .hitSpot
-                        } label: {
-                            statCard(title: "Hit-Spot %", value: "\(hitSpotPercent)%")
-                                .overlay(alignment: .bottomTrailing) {
-                                    Image(systemName: "chevron.down")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundColor(.secondary)
-                                        .padding(10)
-                                }
-                        }
-                        .buttonStyle(.plain)
-                    } else {
-                        statCard(title: "Hit-Spot %", value: "Coach data")
-                            .opacity(0.45)
-                    }
-                }
+                summaryListRow("Walks", "\(walkCount)")
+                summaryListRow("Hit By Pitch", "\(hitByPitchCount)")
+                summaryListRow("Hits", "\(hitCount)")
+                summaryListRow("Wild Pitches", "\(wildPitchCount)")
+                summaryListRow("Passed Balls", "\(passedBallCount)")
+                summaryListRow("Strikes", "\(strikeCount)")
+                summaryListRow("Balls", "\(ballCount)")
+                summaryListRow("1st Pitch Strike", "\(firstPitchStrikePercent)%", isLast: true)
             }
-            .padding(.horizontal)
-
-            HStack(spacing: 12) {
-                statCard(title: "Walks", value: "\(walkCount)")
-                statCard(title: "HBP", value: "\(hitByPitchCount)")
-                statCard(title: "Hits", value: "\(hitCount)")
-                statCard(title: "Wild", value: "\(wildPitchCount)")
-                statCard(title: "Passed", value: "\(passedBallCount)")
-            }
-            .padding(.horizontal)
-
-            HStack(spacing: 12) {
-                statCard(title: "Strikes", value: "\(strikeCount)")
-                statCard(title: "Balls", value: "\(ballCount)")
-                statCard(title: "1st Pitch Strike", value: "\(firstPitchStrikePercent)%")
-            }
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(.systemGray6))
+            )
             .padding(.horizontal)
 
             VStack(alignment: .leading, spacing: 4) {
@@ -6612,20 +6570,40 @@ struct PitcherStatsSheetView: View {
         }
     }
 
-    private func statCard(title: String, value: String) -> some View {
-        VStack(spacing: 4) {
+    /// One row of the Summary list; `open` makes it a button with a chevron.
+    @ViewBuilder
+    private func summaryListRow(_ title: String, _ value: String, isLast: Bool = false,
+                                open: (() -> Void)? = nil) -> some View {
+        let row = HStack(spacing: 8) {
             Text(title)
-                .font(.caption)
-                .foregroundColor(.secondary)
+                .font(.subheadline)
+            Spacer(minLength: 8)
             Text(value)
-                .font(.headline)
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+            if open != nil {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(.secondary)
+            }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color(.systemGray6))
-        )
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        VStack(spacing: 0) {
+            if let open {
+                Button(action: open) { row }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("pitcherStats.summary.\(title)")
+            } else {
+                row
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("pitcherStats.summary.\(title)")
+            }
+            if !isLast {
+                Divider().padding(.leading, 14)
+            }
+        }
     }
 
     private func initializeSelections() {

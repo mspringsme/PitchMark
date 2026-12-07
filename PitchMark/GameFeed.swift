@@ -207,6 +207,13 @@ struct FeedMove: Equatable, Hashable {
 }
 
 enum GameFeedRules {
+    /// A feed's "Only my players" before the scorer picks any (2026-12-05):
+    /// their My Players who are in this game's lineup - or all of them
+    /// while the lineup has no linked players yet.
+    static func startingMyPlayers(mine: Set<String>, lineup: [String]) -> Set<String> {
+        lineup.isEmpty ? mine : mine.intersection(lineup)
+    }
+
     /// Followers per feed and feeds per game (brief: cap listeners).
     static let maxFollowersPerFeed = 30
     static let maxFeedsPerGame = 8

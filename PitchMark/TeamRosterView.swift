@@ -86,9 +86,12 @@ struct TeamRosterView: View {
     @State private var isLoadingJoinedGames = false
     @State private var memberStatsPitcher: Pitcher? = nil
     @State private var memberStatsHitter: Hitter? = nil
-    /// Which players are this parent's (TeamStatsBlend's My Players).
+    /// Which players are this viewer's own kids - My Kid, the ♡ on each
+    /// roster row (2026-12-06; was a separate My Players row and sheet).
     @ObservedObject private var myPlayersStore = MyPlayersStore.shared
-    @State private var showMyPlayers = false
+    /// The one-time "what My Kid does" note, after the first ♡.
+    @AppStorage("myKid.explained") private var myKidExplained = false
+    @State private var myKidJustMarked: TeamPlayer? = nil
 
     @State private var teamName: String = ""
     /// Mirrors `teamName`: the sheet's own copy, so an edit shows up here
@@ -148,12 +151,6 @@ struct TeamRosterView: View {
     /// the parent's that the coach didn't track; else this account's.
     private var statsGames: [Game] {
         joinedSource != nil ? TeamStatsBlend.statsGames(coach: joinedGames, mine: myTeamGames) : myGames
-    }
-
-    private var myPlayerNames: String {
-        let ids = myPlayersStore.ids(teamId: selection.team.id)
-        let names = players.filter { ids.contains($0.id ?? "") }.map(\.name)
-        return names.isEmpty ? "None picked" : names.joined(separator: ", ")
     }
 
     private var rosterPitcherNames: [String: String] {
@@ -277,23 +274,6 @@ struct TeamRosterView: View {
                 }
 
                 if let joinedSource {
-                    Section {
-                        Button {
-                            showMyPlayers = true
-                        } label: {
-                            HStack {
-                                Label("My Players", systemImage: "person.crop.circle.badge.checkmark")
-                                Spacer()
-                                Text(myPlayerNames)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                        }
-                        .accessibilityIdentifier("joinedTeam.myPlayers")
-                    } footer: {
-                        Text("Games you track for this team count for your players on this phone. Only you see them.")
-                    }
                     JoinedTeamGamesSection(team: selection.team,
                                            games: (joinedGames + myTeamGames).sorted { $0.date > $1.date },
                                            myGameIds: Set(myTeamGames.compactMap(\.id)),
@@ -374,6 +354,20 @@ struct TeamRosterView: View {
             Button("Cancel", role: .cancel) { }
         }
         .appConfirmationDialog(
+            isPresented: Binding(
+                get: { myKidJustMarked != nil },
+                set: { if !$0 { myKidJustMarked = nil } }
+            ),
+            title: "My Kid",
+            message: myKidExplanation,
+            primaryTitle: "Got It",
+            primaryAction: { myKidExplained = true },
+            secondaryTitle: "Unmark",
+            secondaryAction: {
+                if let player = myKidJustMarked { toggleMyKid(player) }
+            }
+        )
+        .appConfirmationDialog(
             isPresented: $showArchiveTeamDialog,
             title: "Archive \(teamName)?",
             message: "It'll be hidden from your Teams list and team pickers. Nothing is deleted: its roster, games and stats stay as they are, and other coaches on the team still see it. Unarchive it anytime from Teams → Show Archived.",
@@ -450,16 +444,7 @@ struct TeamRosterView: View {
                 .environmentObject(authManager)
                 .fixedAppDynamicType()
         }
-        .appSheet(isPresented: $showMyPlayers, chrome: .handle) {
-            MyPlayersSheet(teamName: selection.team.name, players: activePlayers,
-                           selected: myPlayersStore.ids(teamId: selection.team.id)) { ids in
-                if let teamId = selection.team.id {
-                    myPlayersStore.set(ids, teamId: teamId, uid: authManager.user?.uid)
-                }
-            }
-                .environmentObject(authManager)
-                .fixedAppDynamicType()
-        }
+
     }
 
     /// Presented from inside Player Details (the only place the stats
@@ -519,6 +504,13 @@ struct TeamRosterView: View {
             }
             playerSecondaryCaption(player)
             crossTeamCaption(player)
+            if canMarkMyKid, isMyKid(player) {
+                // Words only: the filled ♡ at the front already shows it.
+                Text("My Kid")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.pink)
+                    .accessibilityIdentifier("roster.myKidTag")
+            }
             if isPlayerArchived(player) {
                 Label("Archived - not shown in games. Swipe right to unarchive.", systemImage: "archivebox")
                     .font(.caption2)
@@ -528,6 +520,7 @@ struct TeamRosterView: View {
 
         if isTeamOwner {
             HStack(spacing: 8) {
+                myKidHeart(player)
                 Button {
                     beginEditing(player)
                 } label: {
@@ -554,6 +547,7 @@ struct TeamRosterView: View {
             // A team you joined: view only, with the player's stats from
             // the team's games.
             HStack(spacing: 8) {
+                myKidHeart(player)
                 label.frame(maxWidth: .infinity, alignment: .leading)
                 if let pitcherId = player.pitcherId {
                     statsButton("Pitching") {
@@ -578,6 +572,53 @@ struct TeamRosterView: View {
                 unarchivePlayerAction(player)
             }
         }
+    }
+
+    // MARK: My Kid (2026-12-06)
+
+    /// Your own team or one you joined - not an opponent's roster.
+    private var canMarkMyKid: Bool { isTeamOwner || joinedSource != nil }
+
+    private func isMyKid(_ player: TeamPlayer) -> Bool {
+        myPlayersStore.ids(teamId: selection.team.id).contains(player.id ?? "")
+    }
+
+    /// The ♡ at the front of a roster row: marks this player as yours.
+    @ViewBuilder
+    private func myKidHeart(_ player: TeamPlayer) -> some View {
+        let on = isMyKid(player)
+        Button {
+            toggleMyKid(player)
+        } label: {
+            Image(systemName: on ? "heart.fill" : "heart")
+                .font(.body)
+                .foregroundStyle(on ? Color.pink : Color.secondary)
+                .frame(width: 32, height: 40)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(on ? "\(player.name) is My Kid" : "Mark \(player.name) as My Kid")
+        .accessibilityValue(on ? "on" : "off")
+        .accessibilityIdentifier("roster.myKid.\(player.name)")
+    }
+
+    private func toggleMyKid(_ player: TeamPlayer) {
+        guard let teamId = selection.team.id, let rowId = player.id else { return }
+        var ids = myPlayersStore.ids(teamId: teamId)
+        let marking = !ids.contains(rowId)
+        if marking { ids.insert(rowId) } else { ids.remove(rowId) }
+        myPlayersStore.set(ids, teamId: teamId, uid: authManager.user?.uid, roster: players)
+        if marking, !myKidExplained {
+            myKidJustMarked = player
+        }
+    }
+
+    private var myKidExplanation: String {
+        let name = myKidJustMarked?.name ?? "Your kid"
+        let joined = joinedSource != nil
+            ? " Games you track for this team count for them on your phone."
+            : ""
+        return "Only you see this. \(name) shows first in your game recaps, and is already checked when you send a game feed of just your kid's at-bats.\(joined)"
     }
 
     /// Their Moments (PlayerMoments.swift) - only when they have some.

@@ -19,7 +19,7 @@ struct SignInView: View {
     @State private var isSendingEmail: Bool = false
     @State private var emailStatus: String? = nil
     @State private var animateGradient: Bool = false
-    @State private var showLearnPitchMark = false
+    @State private var showGuide = false
 
     private var isDisplayApp: Bool {
         Bundle.main.bundleIdentifier == "app.Pitchmark-Display"
@@ -221,15 +221,16 @@ struct SignInView: View {
 
                     if !isDisplayApp {
                         Button {
-                            showLearnPitchMark = true
+                            showGuide = true
                         } label: {
-                            Text("Learn PitchMark")
+                            Text("Guide")
                                 .font(.footnote.weight(.medium))
                                 .foregroundStyle(.white.opacity(0.64))
                                 .padding(.vertical, 4)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityHint("Opens PitchMark tutorial videos.")
+                        .accessibilityIdentifier("signIn.guide")
+                        .accessibilityHint("Opens the PitchMark Guide: how to use every feature.")
                     }
 
                     Spacer(minLength: 0)
@@ -241,7 +242,7 @@ struct SignInView: View {
             .onAppear {
                 animateGradient = true
             }
-            .modifier(LearnPitchMarkPresentation(isPresented: $showLearnPitchMark))
+            .modifier(GuidePresentation(isPresented: $showGuide))
         }
     }
 
@@ -277,26 +278,14 @@ struct SignInView: View {
 
 }
 
-#if DISPLAY_APP
-private struct LearnPitchMarkPresentation: ViewModifier {
+/// The Guide (PitchMark's GuidePresenter; PM Display's is a no-op).
+private struct GuidePresentation: ViewModifier {
     @Binding var isPresented: Bool
 
     func body(content: Content) -> some View {
-        content
+        content.modifier(GuidePresenter(isPresented: $isPresented))
     }
 }
-#else
-private struct LearnPitchMarkPresentation: ViewModifier {
-    @Binding var isPresented: Bool
-
-    func body(content: Content) -> some View {
-        content.fullScreenCover(isPresented: $isPresented) {
-            LearnPitchMarkView()
-                .fixedAppDynamicType()
-        }
-    }
-}
-#endif
 
 //#Preview {
 //    SignInView()

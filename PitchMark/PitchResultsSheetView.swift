@@ -1601,6 +1601,11 @@ struct PitchResultSheetView: View {
                 .accessibilityIdentifier("result.refresh")
                 Spacer()
             }
+            .overlay(alignment: .trailing) {
+                // The Guide on this sheet (2026-12-05). An overlay, so the
+                // row's height - and the sticky bar's math - don't change.
+                GuideLink(article: "result-sheet", compact: true)
+            }
         }
         .padding(10)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

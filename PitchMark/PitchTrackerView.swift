@@ -6811,6 +6811,13 @@ struct PitchTrackerView: View {
             // Leaving the room. The "Game in progress" banner that carried
             // this only shows on one join path; the menu is always here.
             Section {
+                Button {
+                    ui.showGuide = true
+                } label: {
+                    Label("Guide…", systemImage: "book")
+                }
+            }
+            Section {
                 Button(role: .destructive) {
                     disconnectFromGame(notifyHost: false)
                 } label: {
@@ -6905,6 +6912,12 @@ struct PitchTrackerView: View {
                 triggerAssistantCodeLink()
             } label: {
                 Label("Invite Assistant", systemImage: "person.badge.plus")
+            }
+
+            Button {
+                ui.showGuide = true
+            } label: {
+                Label("Guide…", systemImage: "book")
             }
 
             // Ending the room was only reachable through Invite Assistant's
@@ -13213,6 +13226,8 @@ struct PitchTrackerView: View {
                     pitchKeys: visibleTemplates,
                     keyId: selectedTemplate?.id
                 ))
+                // The Guide, over the game (GuideViews.swift).
+                .modifier(GuidePresenter(isPresented: $ui.showGuide))
                 // Keeps this scorer's game feed in step with the pitches
                 // (GameFeedViews.swift).
                 .modifier(GameFeedWriterHook(clip: gameClipContext, state: { gameFeedState },
@@ -15449,6 +15464,9 @@ private struct CodeShareSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    GuideLink(article: "start-live-session")
                 }
             }
         }

@@ -174,6 +174,13 @@ struct GameSummarySection: View {
         HStack(alignment: .center) {
             Label(name, systemImage: systemImage)
                 .font(.subheadline.weight(mine ? .bold : .semibold))
+            // Why they're first: your ♡ on the roster (My Kid, 2026-12-06).
+            if mine {
+                Image(systemName: "heart.fill")
+                    .font(.caption)
+                    .foregroundStyle(.pink)
+                    .accessibilityLabel("My Kid")
+            }
             Spacer()
             Text(text)
                 .font(.subheadline)
@@ -244,6 +251,12 @@ struct KeyPlayRow: View {
             Text(play.sentence)
                 .font(.subheadline.weight(play.isMine ? .semibold : .regular))
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if play.isMine {
+                Image(systemName: "heart.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.pink)
+                    .accessibilityLabel("My Kid")
+            }
             // Compact icons, so the sentence keeps the room.
             if let clip, let openClip {
                 Button {

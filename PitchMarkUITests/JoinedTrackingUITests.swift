@@ -43,6 +43,13 @@ final class JoinedTrackingUITests: XCTestCase {
         keyMenu.tap()
         XCTAssertFalse(app.buttons["Call Pitches"].waitForExistence(timeout: 2), "no Call Pitches to pick")
         app.swipeDown(velocity: .fast)   // close the menu
+        // The Key menu grew (Guide…, 2026-12-05) and the swipe no longer
+        // closes it; a tap on the lineup column's empty space (outside the
+        // menu, nothing to press there) does.
+        if app.buttons["Open Call Sheet"].exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.55)).tap()
+        }
+        XCTAssertTrue(app.buttons["Open Call Sheet"].waitForNonExistence(timeout: 3), "the menu closed")
 
         // Sycos have no roster: one tap gives them batters 1-9.
         let opponent = app.buttons["Opponent pitching"].firstMatch

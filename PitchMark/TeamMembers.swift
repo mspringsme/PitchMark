@@ -213,7 +213,12 @@ struct TeamMembersSection: View {
                 .disabled(model.isWorking)
             }
         } header: {
-            Text("Team Members")
+            HStack {
+                Text("Team Members")
+                Spacer()
+                GuideLink(article: "invite-people", compact: true)
+                    .textCase(nil)
+            }
         } footer: {
             Text("Families ask to join with the Family link and you approve each one; then the team is under their My Teams with the schedule, roster, your games and stats - view only. Schedulers also add and change games. Followers (below) only see game results. Removing someone ends their access right away.")
         }

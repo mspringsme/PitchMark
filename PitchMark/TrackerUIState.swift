@@ -59,6 +59,8 @@ final class TrackerUIState: ObservableObject {
     @Published var cardAutoPlayId: String? = nil
     /// The Key menu's Open Call Sheet (CallSheet.swift).
     @Published var showCallSheet: Bool = false
+    /// The Key menu's / assistant menu's Guide… (GuideViews.swift).
+    @Published var showGuide: Bool = false
     @Published var showCodeAssignmentSheet: Bool = false
     @Published var pitcherName: String = ""
     @Published var lastObservedPendingCallId: String? = nil

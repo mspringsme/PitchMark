@@ -181,18 +181,25 @@ struct TeamGamesSource {
     }
 }
 
-/// Which players on each joined team are this parent's own (My Players,
-/// 2026-12-02). Saved in the parent's account
+/// Which players on a team are this account's own kids - My Kid, the ♡
+/// on roster rows (My Players 2026-12-02; coaches too and the ♡ 2026-12-06). Saved in the parent's account
 /// (`users/{uid}/meta/myPlayers`, the meta rule); the coach never sees it.
 @MainActor
 final class MyPlayersStore: ObservableObject {
     static let shared = MyPlayersStore()
     /// Team id -> roster row (TeamPlayer) ids.
     @Published private(set) var byTeam: [String: [String]] = [:]
+    /// Team id -> those players' Hitter ids (2026-12-05), so a game feed's
+    /// "Only my players" can start on them without loading the roster.
+    @Published private(set) var hittersByTeam: [String: [String]] = [:]
     private var loadedUid: String? = nil
 
     func ids(teamId: String?) -> Set<String> {
         Set(byTeam[teamId ?? ""] ?? [])
+    }
+
+    func hitterIds(teamId: String?) -> Set<String> {
+        Set(hittersByTeam[teamId ?? ""] ?? [])
     }
 
     func load(uid: String?) {
@@ -202,68 +209,24 @@ final class MyPlayersStore: ObservableObject {
             .getDocument { snapshot, error in
                 if let error { debugLog("❌ myPlayers load:", error.localizedDescription) }
                 let teams = snapshot?.data()?["teams"] as? [String: [String]] ?? [:]
-                Task { @MainActor in self.byTeam = teams }
+                let hitters = snapshot?.data()?["hitters"] as? [String: [String]] ?? [:]
+                Task { @MainActor in
+                    self.byTeam = teams
+                    self.hittersByTeam = hitters
+                }
             }
     }
 
-    func set(_ ids: Set<String>, teamId: String, uid: String?) {
+    /// `roster` gives the picked players' Hitter ids (saved beside them).
+    func set(_ ids: Set<String>, teamId: String, uid: String?, roster: [TeamPlayer] = []) {
         byTeam[teamId] = ids.sorted()
+        let hitters = roster.filter { ids.contains($0.id ?? "") }.compactMap(\.hitterId).sorted()
+        hittersByTeam[teamId] = hitters
         guard let uid else { return }   // signed out (UI tests): this session only
         Firestore.firestore().collection("users").document(uid).collection("meta").document("myPlayers")
-            .setData(["teams": [teamId: ids.sorted()]], merge: true) { error in
+            .setData(["teams": [teamId: ids.sorted()], "hitters": [teamId: hitters]], merge: true) { error in
                 if let error { debugLog("❌ myPlayers save:", error.localizedDescription) }
             }
-    }
-}
-
-/// My Players: the parent checks their own child(ren) on the team.
-struct MyPlayersSheet: View {
-    let teamName: String
-    let players: [TeamPlayer]
-    @State var selected: Set<String>
-    let onSave: (Set<String>) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    ForEach(players, id: \.id) { player in
-                        let id = player.id ?? ""
-                        Button {
-                            if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
-                        } label: {
-                            HStack {
-                                Text(player.jerseyNumber.map { "#\($0) " } ?? "").foregroundStyle(.secondary)
-                                    + Text(player.name)
-                                Spacer()
-                                if selected.contains(id) {
-                                    Image(systemName: "checkmark").foregroundStyle(.primary)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("myPlayers.\(player.name)")
-                        .accessibilityAddTraits(selected.contains(id) ? .isSelected : [])
-                    }
-                } footer: {
-                    Text("Games you track for \(teamName) count for your players on this phone - the coach's games for everyone else. Only you see this.")
-                }
-            }
-            .navigationTitle("My Players")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Save") {
-                        onSave(selected)
-                        dismiss()
-                    }
-                    .accessibilityIdentifier("myPlayers.save")
-                }
-            }
-        }
     }
 }
 

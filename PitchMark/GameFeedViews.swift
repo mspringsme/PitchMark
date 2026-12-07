@@ -179,6 +179,11 @@ struct GameFeedSheet: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
                 if scope == .myPlayers {
+                    if !MyPlayersStore.shared.hitterIds(teamId: clip.teamId).isEmpty {
+                        Label("Starts with your ♡ My Kid checked", systemImage: "heart.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     if clip.lineup.isEmpty {
                         Text("No linked players in this lineup yet.").font(.footnote).foregroundStyle(.secondary)
                     }
@@ -229,6 +234,7 @@ struct GameFeedSheet: View {
 
     private func load() {
         guard let teamId = clip.teamId, let feedId else { return }
+        MyPlayersStore.shared.load(uid: uid)
         Firestore.firestore().collection("teams").document(teamId).getDocument { snap, _ in
             let creator = snap?.data()?["createdByUid"] as? String == uid
             GameFeedService.shared.loadFeed(id: feedId) { doc in
@@ -245,6 +251,13 @@ struct GameFeedSheet: View {
                             .split(separator: " ").first.map(String.init) ?? "My feed")
                     }
                     myPlayers = writer.myHitterIds(feedId: feedId)
+                    // Nothing picked for this feed yet: start on My Players
+                    // (2026-12-05) - the ones in this game's lineup.
+                    if myPlayers.isEmpty {
+                        myPlayers = GameFeedRules.startingMyPlayers(
+                            mine: MyPlayersStore.shared.hitterIds(teamId: clip.teamId),
+                            lineup: clip.lineup.map(\.hitterId))
+                    }
                     loaded = true
                     listener = GameFeedService.shared.listenFeedFollowers(feedId: feedId) { list in
                         followers = list.sorted { !$0.approved && $1.approved }

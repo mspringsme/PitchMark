@@ -84,6 +84,7 @@ struct SignGridEditorView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     editorSection("Name") {
@@ -100,6 +101,18 @@ struct SignGridEditorView: View {
                 .padding()
             }
             .scrollDismissesKeyboard(.interactively)
+            // With a hardware keyboard (iPad, or a phone with one) iOS
+            // never scrolls the focused field into view - the cell's text
+            // box and B F N stayed under the Add to Quick Fill bar
+            // (2026-12-05). With the on-screen keyboard this lands about
+            // where iOS's own scroll did.
+            .onChange(of: cellTextFocused) { _, focused in
+                if focused { revealCellEditor(proxy) }
+            }
+            .onChange(of: selected) { _, _ in
+                if cellTextFocused { revealCellEditor(proxy) }
+            }
+            }
             // Rides on top of the keyboard while a cell is being typed in.
             // A bottom inset, not a keyboard toolbar: that one floats over
             // the cell's B F N, and the scroll view keeps the field above
@@ -389,6 +402,17 @@ struct SignGridEditorView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("signGrid.quickFill")
+            .id(Self.cellEditorAnchor)
+        }
+    }
+
+    private static let cellEditorAnchor = "signGrid.cellEditorEnd"
+
+    /// Scrolls so the cell's text box, B F N and Quick Fill sit just above
+    /// the bottom bar (and the keyboard, when there is one on screen).
+    private func revealCellEditor(_ proxy: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            withAnimation { proxy.scrollTo(Self.cellEditorAnchor, anchor: .bottom) }
         }
     }
 

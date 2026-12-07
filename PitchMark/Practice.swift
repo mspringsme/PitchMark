@@ -657,6 +657,7 @@ struct PracticeSetupView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { GuideLink(article: "practice-session") }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Start") { start() }
                         .disabled(!PracticeRules.canStart(pitcherId: playerPitcherId, pitches: chosen))

@@ -109,9 +109,13 @@ struct ClipMarkReviewPanel: View {
                 .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Clip review · \(queue.positionLabel)")
-                        .font(.caption.weight(.heavy))
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 4) {
+                        Text("Clip review · \(queue.positionLabel)")
+                            .font(.caption.weight(.heavy))
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        GuideLink(article: "tap-marks", compact: true)
+                    }
                     Text("\(mark.kind.title) · \(ClipMarkRules.timeLabel(mark.seconds))")
                         .font(.headline)
                         .accessibilityIdentifier("clipReview.mark")

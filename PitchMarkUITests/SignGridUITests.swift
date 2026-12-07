@@ -21,6 +21,18 @@ final class SignGridUITests: XCTestCase {
         app.launch()
     }
 
+    /// Picking a cell scrolls its editor into view (2026-12-05); a tap
+    /// while that scroll is still moving misses.
+    private func settle(_ element: XCUIElement) {
+        var last = CGRect.null
+        for _ in 0..<20 {
+            let now = element.frame
+            if now == last { return }
+            last = now
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        }
+    }
+
     func testMakeAGridAndSeeItListed() {
         let new = app.buttons["signGrid.new"]
         XCTAssertTrue(new.waitForExistence(timeout: 8))
@@ -91,7 +103,11 @@ final class SignGridUITests: XCTestCase {
         XCTAssertEqual(app.buttons["signGrid.style.cell.f"].value as? String, "On")
         XCTAssertEqual(app.buttons["signGrid.style.row.b"].value as? String, "On", "the row keeps its style")
 
-        // The whole card shows both grids; tapping one edits it.
+        // The whole card shows both grids; tapping one edits it. Done
+        // typing first: with a hardware keyboard the Add to Quick Fill bar
+        // stays on screen and covers the card (2026-12-05).
+        let hide = app.buttons["signGrid.keyboardDone"]
+        if hide.exists { hide.tap() }
         let wire = app.buttons["signGrid.wire.0"]
         if !wire.isHittable { app.swipeUp() }
         XCTAssertTrue(app.buttons["signGrid.wire.1"].exists)
@@ -214,9 +230,16 @@ final class SignGridUITests: XCTestCase {
         cell.tap()
 
         let quickFill = app.buttons["signGrid.quickFill"]
+        settle(quickFill)
         if !quickFill.isHittable { app.swipeUp() }
         quickFill.tap()
         let hitAndRun = app.buttons["signGrid.quickFill.H&R"]
+        // A tap that lands while the cell's editor is still scrolling into
+        // view (2026-12-05) can miss; a second one opens the list.
+        if !hitAndRun.waitForExistence(timeout: 3), quickFill.exists {
+            settle(quickFill)
+            quickFill.tap()
+        }
         XCTAssertTrue(hitAndRun.waitForExistence(timeout: 5))
         hitAndRun.tap()
 

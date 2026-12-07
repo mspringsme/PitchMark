@@ -52,24 +52,27 @@ final class JoinedTeamUITests: XCTestCase {
 
     /// Pass 1 of the blend (2026-12-02): the parent tracked the same game
     /// (Maya: a single, then a strikeout; the coach only has her single).
-    /// Picking Maya in My Players makes her line come from the parent's game.
+    /// Marking Maya as My Kid (♡) makes her line come from the parent's game.
     func testMyPlayersBlendsYourGameForYourChild() {
-        let app = launch(["-UITestJoinedTeam"])
+        // The My Kid note shows once per phone; start every run unseen.
+        let app = launch(["-UITestJoinedTeam", "-myKid.explained", "NO"])
         XCTAssertTrue(app.staticTexts["Juju"].waitForExistence(timeout: 10))
 
         app.buttons["team.battingStats"].tap()
         XCTAssertTrue(app.staticTexts["1.000"].firstMatch.waitForExistence(timeout: 8), "before: the coach's game only")
         app.buttons["Done"].firstMatch.tap()
 
-        let myPlayers = app.buttons["joinedTeam.myPlayers"]
-        XCTAssertTrue(myPlayers.waitForExistence(timeout: 5))
-        myPlayers.tap()
-        let maya = app.buttons["myPlayers.Maya"]
-        XCTAssertTrue(maya.waitForExistence(timeout: 5))
-        maya.tap()
-        app.buttons["myPlayers.save"].tap()
-        XCTAssertTrue(myPlayers.waitForExistence(timeout: 5))
-        XCTAssertTrue(myPlayers.label.contains("Maya"))
+        // My Kid is the ♡ on her roster row (2026-12-06; was a My Players sheet).
+        let heart = app.buttons["roster.myKid.Maya"]
+        for _ in 0..<4 where !heart.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(heart.waitForExistence(timeout: 5))
+        heart.tap()
+        let gotIt = app.buttons["Got It"]
+        XCTAssertTrue(gotIt.waitForExistence(timeout: 5), "the first ♡ explains My Kid")
+        gotIt.tap()
+        XCTAssertEqual(heart.value as? String, "on")
+        XCTAssertTrue(app.descendants(matching: .any)["roster.myKidTag"].exists, "the row says My Kid")
+        for _ in 0..<4 where !app.buttons["team.battingStats"].isHittable { app.swipeDown(velocity: .slow) }
 
         app.buttons["team.battingStats"].tap()
         XCTAssertTrue(app.staticTexts[".500"].firstMatch.waitForExistence(timeout: 8),

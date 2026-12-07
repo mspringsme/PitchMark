@@ -1,0 +1,1149 @@
+{
+  "version": 1,
+  "startHere": ["home-at-a-glance", "make-team", "start-game", "first-pitch", "find-stats-clips"],
+
+  "roles": [
+    { "id": "parent", "title": "Parent scoring my child", "subtitle": "Join your child's team, track their at-bats, keep the clips", "icon": "figure.and.child.holdinghands",
+      "articles": ["join-team-family", "my-kid", "make-team", "parent-stats", "scheduled-vs-tracked", "track-pitch", "result-sheet", "runners", "walks-ks-hbp", "undo-edit-review", "quick-lineup", "clip-a-play", "tap-marks", "game-summary", "following-a-team"] },
+    { "id": "coach", "title": "Coach calling pitches", "subtitle": "Keys, calling, results, a partner and the Display", "icon": "megaphone",
+      "articles": ["start-game", "keys-no-key", "call-vs-track", "call-a-pitch", "result-sheet", "runners", "fielded-by", "walks-ks-hbp", "undo-edit-review", "changing-pitchers", "start-live-session", "pm-display-setup", "call-sheet", "pitching-stats", "my-kid"] },
+    { "id": "scorekeeper", "title": "Scorekeeper, both teams", "subtitle": "Track every pitch for both sides", "icon": "list.clipboard",
+      "articles": ["start-game", "call-vs-track", "track-pitch", "result-sheet", "runners", "fielded-by", "walks-ks-hbp", "undo-edit-review", "fix-count", "base-running", "pitch-cards", "switch-side", "lineup-gear-sheet", "bench-put-in", "field-positions"] },
+    { "id": "manager", "title": "Team manager / organizer", "subtitle": "Teams, people, the schedule and the record", "icon": "person.3",
+      "articles": ["make-team", "roles", "invite-people", "team-schedule", "final-scores", "tournaments", "share-tournament", "followers-feeds", "my-teams-opponents", "season-book-cards-sponsors"] },
+    { "id": "assistant", "title": "Scoring along with the coach", "subtitle": "Joined the coach's live game as the assistant", "icon": "person.2",
+      "articles": ["join-as-assistant", "call-vs-track", "track-pitch", "result-sheet", "runners", "walks-ks-hbp", "undo-edit-review", "scan-lineup", "end-live-session"] },
+    { "id": "tourney-day", "title": "Tournament day", "subtitle": "Schedule, fields, directions and finals", "icon": "trophy",
+      "articles": ["tournaments", "share-tournament", "meet-spots-directions", "find-a-place", "scheduled-vs-tracked", "final-scores"] },
+    { "id": "display", "title": "PM Display", "subtitle": "Show the called pitch on a second phone", "icon": "rectangle.on.rectangle",
+      "articles": ["pm-display-setup", "pm-display-troubleshooting", "start-live-session"] },
+    { "id": "pitcher", "title": "Pitching practice", "subtitle": "Work on hitting spots, alone or with a catcher", "icon": "target",
+      "articles": ["practice-session", "practice-review"] },
+    { "id": "follower", "title": "Following a team", "subtitle": "Grandparents and fans watching from afar", "icon": "dot.radiowaves.left.and.right",
+      "articles": ["following-a-team"] }
+  ],
+
+  "categories": [
+    { "id": "getting-started", "title": "Getting started", "icon": "flag",
+      "articles": ["home-at-a-glance", "make-team", "start-game", "first-pitch", "find-stats-clips"] },
+    { "id": "games", "title": "Games", "icon": "baseball",
+      "articles": ["start-game", "scheduled-vs-tracked", "game-types", "final-scores", "game-summary", "archive-game", "close-game"] },
+    { "id": "pitches", "title": "Pitches & results", "icon": "scope",
+      "articles": ["call-vs-track", "keys-no-key", "call-a-pitch", "track-pitch", "result-sheet", "runners", "fielded-by", "walks-ks-hbp", "undo-edit-review", "fix-count", "base-running", "pitch-cards", "switch-side", "changing-pitchers"] },
+    { "id": "lineups", "title": "Lineups", "icon": "list.number",
+      "articles": ["lineup-gear-sheet", "bench-put-in", "field-positions", "dh-dp-flex", "quick-lineup", "scan-lineup"] },
+    { "id": "live", "title": "Live games & PM Display", "icon": "antenna.radiowaves.left.and.right",
+      "articles": ["start-live-session", "join-as-assistant", "end-live-session", "pm-display-setup", "pm-display-troubleshooting", "account-in-use"] },
+    { "id": "moments", "title": "Moments (clips & photos)", "icon": "film",
+      "articles": ["clip-a-play", "tap-marks", "game-info-on-clips", "edit-a-clip", "overlays-markup-sounds", "compare-clips", "mixtapes-folders", "photos-stills", "favorites-slideshow", "share-a-clip"] },
+    { "id": "stats", "title": "Stats", "icon": "chart.bar",
+      "articles": ["pitching-stats", "hitting-fielding-stats", "team-stats", "which-games-count", "parent-stats"] },
+    { "id": "people", "title": "Teams & people", "icon": "person.3",
+      "articles": ["make-team", "players-hub", "my-kid", "roles", "invite-people", "join-team-family", "followers-feeds", "following-a-team", "my-teams-opponents", "link-merge", "archive-teams-players"] },
+    { "id": "schedule", "title": "Schedule & tournaments", "icon": "calendar",
+      "articles": ["team-schedule", "calendar", "tournaments", "share-tournament", "meet-spots-directions", "find-a-place", "scouting"] },
+    { "id": "practice", "title": "Pitching practice", "icon": "target",
+      "articles": ["practice-session", "practice-review"] },
+    { "id": "supplies", "title": "Team Supplies", "icon": "bag",
+      "articles": ["pitching-keys", "batting-cards", "calling-card", "call-sheet", "season-book-cards-sponsors"] },
+    { "id": "account", "title": "Account & subscription", "icon": "person.crop.circle",
+      "articles": ["your-account", "account-in-use", "subscription"] }
+  ],
+
+  "synonyms": {
+    "k": ["strikeout"],
+    "ꓘ": ["strikeout", "looking"],
+    "so": ["strikeout"],
+    "bb": ["walk"],
+    "hbp": ["hit by pitch"],
+    "sub": ["bench", "pitcher"],
+    "substitute": ["bench"],
+    "fc": ["fielder's choice"],
+    "roe": ["error"],
+    "dp": ["flex", "double play"],
+    "dh": ["designated"],
+    "rbi": ["runs batted in", "hitting"],
+    "partner": ["assistant"],
+    "scorer": ["assistant", "track game"],
+    "scorekeeper": ["track game"],
+    "video": ["clip", "moment"],
+    "film": ["clip"],
+    "record": ["final", "clip"],
+    "picture": ["photo", "still"],
+    "delete": ["archive", "remove"],
+    "remove": ["archive"],
+    "parent": ["family"],
+    "child": ["my kid"],
+    "kid": ["my kid"],
+    "son": ["my kid"],
+    "daughter": ["my kid"],
+    "mom": ["family"],
+    "dad": ["family"],
+    "tourney": ["tournament"],
+    "tournament": ["tourney"],
+    "wristband": ["armband"],
+    "signs": ["call sheet", "armband"],
+    "order": ["lineup"],
+    "erase": ["undo"],
+    "mistake": ["undo", "edit"],
+    "score": ["final", "scoreboard"],
+    "display": ["pm display"],
+    "ipad": ["display"],
+    "map": ["directions", "place"],
+    "steal": ["base-running"],
+    "stolen": ["base-running"],
+    "pickoff": ["base-running"],
+    "runner": ["base-running", "runners"],
+    "location": ["zone"],
+    "spot": ["zone", "target"],
+    "code": ["key"],
+    "grid": ["key", "card"],
+    "pro": ["subscription"],
+    "subscribe": ["subscription"]
+  },
+
+  "articles": [
+    { "id": "home-at-a-glance", "title": "Home at a glance", "icon": "house",
+      "summary": "What's on Home and where everything else lives.",
+      "steps": [
+        "**Next** (top left) is your soonest game, practice or event. Tap it to open it.",
+        "**Last / Live** (top right) is the game you're tracking now, or the most recent one with its score.",
+        "**Games**, **Teams** and **Players** are the sections in the middle. Tap a header to open it.",
+        "The row at the bottom: **Team Supplies** (keys, cards, store), **Join a Game** (join a coach's live game) and **Account**.",
+        "The tabs at the very bottom switch between **Game** (the tracker), **Home** and **Moments** (clips and photos)."
+      ],
+      "tips": ["Home opens with every section closed so it stays short. Your choice of Players filter is remembered."],
+      "related": ["start-game", "make-team", "find-stats-clips"],
+      "codeNames": ["NextUpTile", "LastLiveTile", "HomeBottomBar"],
+      "verified": "2026-12-05" },
+
+    { "id": "make-team", "title": "Make your team and players", "icon": "person.3",
+      "summary": "Create a team, then add the kids on it.",
+      "steps": [
+        "On Home, open **Teams** and tap **+**.",
+        "Name the team and fill in season, year, age and division.",
+        "Open the team and tap **Add Player**. Give a name and jersey, positions and batting side.",
+        "Only know a number? Turn on **number only**. The player is saved as \"#12\" and can be named later.",
+        "Make the opponent the same way, or let the new-game card make it for you."
+      ],
+      "tips": ["Players never get deleted - **Remove** puts them under **Show Removed** so their stats stay."],
+      "related": ["my-teams-opponents", "players-hub", "invite-people"],
+      "codeNames": ["NumberOnlyName", "HomeAddPlayerSheet"],
+      "keywords": ["roster", "add player", "jersey", "number"],
+      "verified": "2026-12-05" },
+
+    { "id": "start-game", "title": "Start a game", "icon": "plus.circle",
+      "summary": "Home's + makes a game, tournament, practice or pitching session.",
+      "steps": [
+        "On Home, tap **+** beside Games and pick **Game**.",
+        "Pick **Our team** and **Opponent** (or make a new team right there).",
+        "Set the type (**Game**, **Friendly**, **Scrimmage**), the time, where, and anything else you know.",
+        "Tap **Save**. The game opens in the tracker with both rosters already in the lineup.",
+        "The first time, the lineup sheet opens so you can check who's batting and where they play."
+      ],
+      "tips": ["A game you schedule for your own team also lands on the team's schedule.", "Already scheduled? Open it from Home's Games and tap **Start Tracking** instead."],
+      "related": ["scheduled-vs-tracked", "game-types", "lineup-gear-sheet", "first-pitch"],
+      "codeNames": ["NewGamePlan", "NewGameLineup"],
+      "keywords": ["new game", "create game"],
+      "verified": "2026-12-05" },
+
+    { "id": "first-pitch", "title": "Record your first pitch", "icon": "hand.tap",
+      "summary": "Pick a pitch, tap where it went, say what happened, save.",
+      "steps": [
+        "Pick the pitch type chip (Fastball, Change, ...). In **Track Game** you can skip it and it's saved as Unknown.",
+        "Tap the strike zone where the pitch went.",
+        "The result sheet opens. Pick **Swinging**, **Looking**, **Ball**, **Foul** - or for a ball in play, tap the field where it went and pick **Safe** or **Out**.",
+        "Tap **Save Result**. The count, outs and next batter update.",
+        "A bar shows **Saved · Undo · Edit** for a few seconds in case you need to fix it."
+      ],
+      "tips": ["Calling pitches with a key adds one step: the code shows, then you tap where it went."],
+      "related": ["call-vs-track", "result-sheet", "undo-edit-review"],
+      "codeNames": ["PitchSaveReview", "SavedPitchToastBar"],
+      "keywords": ["record", "save", "pitch"],
+      "verified": "2026-12-05" },
+
+    { "id": "find-stats-clips", "title": "Find stats and clips", "icon": "chart.bar",
+      "summary": "Where each kind of number and video lives.",
+      "steps": [
+        "A player's numbers: Home → **Players** → tap the player. Two-way players switch between Pitching and Hitting & Fielding.",
+        "A team's numbers: open the team → **Batting Stats** or **Fielding Stats**.",
+        "One game: open it from Home's Games for the summary, key plays and clips.",
+        "Clips and photos: the **Moments** tab. A player's own clips are on their stats screen too."
+      ],
+      "related": ["players-hub", "team-stats", "game-summary", "clip-a-play"],
+      "verified": "2026-12-05" },
+
+    { "id": "scheduled-vs-tracked", "title": "Scheduled vs tracked games", "icon": "calendar.badge.clock",
+      "summary": "A game on the schedule isn't tracked until someone starts it.",
+      "steps": [
+        "Home's Games list shows both: games on a schedule (coming up) and games someone tracked.",
+        "Tap an upcoming game for its card: time, arrive-by, field, directions.",
+        "Tap **Start Tracking** when it begins. That makes the tracked game and opens it.",
+        "Once tracked, the game replaces its schedule entry on the calendar."
+      ],
+      "tips": ["A family tracking a joined team's game is matched to the coach's game by the schedule entry, never by date."],
+      "related": ["start-game", "team-schedule", "calendar"],
+      "codeNames": ["HomeGameList", "UpcomingGameCard"],
+      "verified": "2026-12-05" },
+
+    { "id": "game-types", "title": "Game, Friendly or Scrimmage", "icon": "tag",
+      "summary": "Pick the type, and whether a friendly game counts in stats.",
+      "steps": [
+        "Set **Type** on the new-game card or the schedule entry.",
+        "Starting a **Friendly** or **Scrimmage** asks whether it counts in season stats. **Leave Out** keeps it out of every stats screen.",
+        "For the team record: Scrimmages never count, Friendlies only if you say so when entering the final."
+      ],
+      "related": ["final-scores", "which-games-count"],
+      "codeNames": ["countsInRecord"],
+      "keywords": ["friendly", "scrimmage", "stats"],
+      "verified": "2026-12-05" },
+
+    { "id": "final-scores", "title": "Final scores and the team record", "icon": "flag.checkered",
+      "summary": "Enter a final fast; fix it any time.",
+      "steps": [
+        "From the game: the Key menu → **Final Score…**.",
+        "From Home: a past game's row → **Add final**, or the game's ⋯ → **Add/Edit Final Score…**.",
+        "The coach and Schedulers set the team's official score. A family's final stays their own.",
+        "The record (W-L-T) is on the team page and each row shows the record after that game."
+      ],
+      "tips": ["After a final, changing the tracker's scoreboard changes the final too."],
+      "related": ["game-types", "game-summary", "team-schedule"],
+      "codeNames": ["GameRecordRules", "FinalScoreSheet"],
+      "keywords": ["final", "win", "loss", "record", "score"],
+      "verified": "2026-12-05" },
+
+    { "id": "game-summary", "title": "Game summary", "icon": "list.bullet.rectangle",
+      "summary": "Line score, key plays, standouts and clips for one game.",
+      "steps": [
+        "During a game: the Key menu → **Game Summary…**.",
+        "After a game: tap it in Home's Games list.",
+        "**Plays & Clips** lists the key plays in order. A clip tied to a play rides on its row.",
+        "Tap **Replay** on a key play to see the pitch and the play animated."
+      ],
+      "related": ["final-scores", "tap-marks", "pitch-cards"],
+      "codeNames": ["GameSummaryRules", "PlaysAndClips"],
+      "keywords": ["recap", "line score", "box score"],
+      "verified": "2026-12-05" },
+
+    { "id": "archive-game", "title": "Archive a game", "icon": "archivebox",
+      "summary": "Games are archived, never deleted.",
+      "steps": [
+        "On Home, open the game's ⋯ menu and pick **Archive**.",
+        "You're asked whether it still counts in your stats. You can change that later.",
+        "Show Archived brings it back."
+      ],
+      "tips": ["Stats are the history - that's why nothing is deleted."],
+      "related": ["which-games-count", "close-game"],
+      "verified": "2026-12-05" },
+
+    { "id": "close-game", "title": "Close or leave a game", "icon": "xmark.circle",
+      "summary": "Close the game that's open in the tracker.",
+      "steps": [
+        "Switch tabs any time - the game stays open on the **Game** tab.",
+        "To close it, use **Close Game** on Home.",
+        "While a game is open, its teams and players can't be archived or merged. Close the game first."
+      ],
+      "related": ["archive-teams-players", "end-live-session"],
+      "codeNames": ["OpenGameLock"],
+      "verified": "2026-12-05" },
+
+    { "id": "call-vs-track", "title": "Call Pitches vs Track Game", "icon": "arrow.left.arrow.right",
+      "summary": "Two ways to use the same game screen.",
+      "steps": [
+        "**Call Pitches** is for the coach calling each pitch: pick a pitch, the code shows (and goes to PM Display), then tap where it went.",
+        "**Track Game** is for scoring what happened: tap where the pitch went, then say what kind of pitch it was (or Skip), then the result.",
+        "Switch in the **Key** menu (top right of the game screen) under Mode. An assistant uses their own mode menu.",
+        "Track Game uses no key, and adds an **Unknown** pitch chip."
+      ],
+      "tips": ["A family scoring a joined team's game is always in Track Game."],
+      "related": ["call-a-pitch", "track-pitch", "keys-no-key"],
+      "codeNames": ["PitchEntryFlow", "TrackerKeyRules"],
+      "keywords": ["mode", "scout", "coach"],
+      "verified": "2026-12-05" },
+
+    { "id": "keys-no-key", "title": "Pitching keys and No Key", "icon": "key",
+      "summary": "A key turns each pitch and spot into a code for the armband.",
+      "steps": [
+        "Every pitcher starts on **No Key**: every pitch type as chips, no codes.",
+        "To use a key, open the **Key** menu → **Key** and pick one. You may also be offered the pitcher's own key.",
+        "The choice is remembered per pitcher for this game, so switching sides doesn't ask again.",
+        "No keys yet? The Key menu offers **Create a Key** (it opens Team Supplies)."
+      ],
+      "related": ["pitching-keys", "call-a-pitch", "changing-pitchers"],
+      "codeNames": ["TrackerSelectionMemory", "KeyReminderPresenter"],
+      "keywords": ["template", "code", "armband"],
+      "verified": "2026-12-05" },
+
+    { "id": "call-a-pitch", "title": "Call a pitch", "icon": "megaphone",
+      "summary": "Call Pitches: pick, show the code, record where it went.",
+      "steps": [
+        "Pick the pitch chip.",
+        "Tap the spot you want. With a key, the code panel shows the code - PM Display shows it too.",
+        "After the pitch, tap the zone where it actually went.",
+        "The result sheet opens. Fill it in and **Save Result**."
+      ],
+      "tips": ["**Catcher** lets the catcher call it: one zone tap for where it went, then the result."],
+      "related": ["result-sheet", "pm-display-setup", "keys-no-key"],
+      "keywords": ["call", "code", "catcher"],
+      "verified": "2026-12-05" },
+
+    { "id": "track-pitch", "title": "Track a pitch", "icon": "scope",
+      "summary": "Track Game: where it went, what it was, what happened.",
+      "steps": [
+        "Tap the zone where the pitch went. (Picking a chip first is optional.)",
+        "A small panel asks for the pitch type and, if you saw it, the catcher's target. Tap **Done**, or **Skip** to save it as Unknown.",
+        "The result sheet opens. Fill it in and **Save Result**.",
+        "The chip clears after each pitch, ready for the next."
+      ],
+      "tips": ["**Reset** on the panel starts the pitch over."],
+      "related": ["result-sheet", "call-vs-track"],
+      "codeNames": ["CatcherEstimatePanel"],
+      "keywords": ["estimate", "unknown", "scout"],
+      "verified": "2026-12-05" },
+
+    { "id": "result-sheet", "title": "The result sheet", "icon": "list.bullet.clipboard",
+      "summary": "Say what happened on the pitch.",
+      "steps": [
+        "No contact: **Swinging**, **Looking** or **Ball**. **Foul** for a foul.",
+        "Ball in play: tap the field where it went, pick the hit type, then **Safe** or **Out**.",
+        "Hit or Safe puts the batter on 1st by itself; tap another base for a double or more.",
+        "**Fielded by** asks who made each out (and any error). Hints show who's nearest - tap one to use it.",
+        "**Save Result** saves. **Refresh** under the field clears your picks and starts over."
+      ],
+      "tips": ["The circles show the count the pitch reached, e.g. 3-1 · Ball 4."],
+      "related": ["runners", "fielded-by", "walks-ks-hbp", "undo-edit-review"],
+      "codeNames": ["SafeOutButtonsRow", "StickyActionBar", "PitchResultSaveGate"],
+      "keywords": ["safe", "out", "hit", "foul", "swinging", "looking"],
+      "verified": "2026-12-05" },
+
+    { "id": "runners", "title": "Runners on the bases", "icon": "figure.run",
+      "summary": "Move runners on the field after a ball in play.",
+      "steps": [
+        "Runners on base show on the field. The batter is dark, runners are white.",
+        "Once the batter's result is picked, tap a runner, then the base they reached (or home).",
+        "Forced runners move up by themselves on a hit or walk.",
+        "Pick **FC** (fielder's choice) and the lead forced runner is put out; Fielded by then asks who got them."
+      ],
+      "tips": ["After the app places the batter for you, the first tap on that base confirms it instead of removing them."],
+      "related": ["result-sheet", "fielded-by", "base-running"],
+      "codeNames": ["BasesFieldLayer", "PlayDraft"],
+      "keywords": ["bases", "fielder's choice", "run", "score"],
+      "verified": "2026-12-05" },
+
+    { "id": "fielded-by", "title": "Fielded by", "icon": "person.fill.checkmark",
+      "summary": "Credit outs and errors to fielders.",
+      "steps": [
+        "The row sits between the count and the field on the result sheet.",
+        "For each out, tap the fielders in order (e.g. 6 then 3). The last one made the putout.",
+        "Tap **E** and a position for an error.",
+        "Hints suggest the likely play from where you tapped - they're only hints."
+      ],
+      "tips": ["A strikeout is the catcher's putout - you're never asked.", "Fielding credit goes to whoever played the position on that pitch."],
+      "related": ["result-sheet", "hitting-fielding-stats", "field-positions"],
+      "codeNames": ["FieldedByView", "FieldingSuggestion"],
+      "keywords": ["error", "putout", "assist", "double play"],
+      "verified": "2026-12-05" },
+
+    { "id": "walks-ks-hbp", "title": "Walks, strikeouts and hit by pitch", "icon": "figure.walk",
+      "summary": "How the at-bat-ending pitches save.",
+      "steps": [
+        "Ball four and strike three end the at-bat on their own - just save the pitch.",
+        "Hit by pitch: pick **HBP** on the result sheet and save.",
+        "The count shows what was reached (3-1 · Ball 4); the next batter starts at 0-0."
+      ],
+      "related": ["result-sheet", "fix-count"],
+      "keywords": ["walk", "strikeout", "hit by pitch", "ball four"],
+      "verified": "2026-12-05" },
+
+    { "id": "undo-edit-review", "title": "Undo, Edit and the review", "icon": "arrow.uturn.backward",
+      "summary": "Fix a pitch right after saving or later.",
+      "steps": [
+        "Right after **Save Result**, the bar shows **Saved · Undo · Edit** for 6 seconds.",
+        "**Undo** takes the pitch back. **Edit** opens the review so you can change it.",
+        "The review opens by itself when a play needs a check (a guessed runner move, an out with runners on).",
+        "Later: open **Cards**, find the pitch, and edit it from its card."
+      ],
+      "tips": ["Editing an older pitch doesn't change the count shown for later pitches."],
+      "related": ["pitch-cards", "fix-count"],
+      "codeNames": ["SavedPlayReviewSheetView", "PitchEventEdit"],
+      "keywords": ["undo", "edit", "fix", "mistake", "review"],
+      "verified": "2026-12-05" },
+
+    { "id": "fix-count", "title": "Fix the count by hand", "icon": "circle.grid.3x3",
+      "summary": "Tap the ball/strike circles when the count is wrong.",
+      "steps": [
+        "Tap the ball or strike circles on the game screen to set the count.",
+        "The change holds for that batter's next pitch.",
+        "Outs are set the same way."
+      ],
+      "related": ["walks-ks-hbp", "undo-edit-review"],
+      "codeNames": ["CountCorrection"],
+      "keywords": ["count", "balls", "strikes", "outs"],
+      "verified": "2026-12-05" },
+
+    { "id": "base-running", "title": "Steals, pickoffs and pinch runners", "icon": "figure.run.circle",
+      "summary": "Record runner plays between pitches.",
+      "steps": [
+        "Tap a base on the game screen's runner panel to add or move a runner.",
+        "Pick what happened: steal, caught stealing, pickoff, advance, or put in a pinch runner.",
+        "Each one becomes a runner card between the pitch cards."
+      ],
+      "related": ["runners", "pitch-cards"],
+      "codeNames": ["RunnerEventCard"],
+      "keywords": ["steal", "pickoff", "caught stealing", "pinch runner", "wild pitch"],
+      "verified": "2026-12-05" },
+
+    { "id": "pitch-cards", "title": "Pitch cards and Replay", "icon": "rectangle.stack",
+      "summary": "Every pitch as a card, with a replay.",
+      "steps": [
+        "Tap the cards button beside the count to open this game's cards.",
+        "Each card shows pitcher vs batter, the pitch, the count and the result.",
+        "**Replay** plays that batter's at-bat on the pitch grid, then the play on the field.",
+        "Tap a card to edit that pitch."
+      ],
+      "related": ["undo-edit-review", "game-summary"],
+      "codeNames": ["CardReplayPresenter", "CoachAtBatReplaySheet"],
+      "keywords": ["cards", "replay", "history"],
+      "verified": "2026-12-05" },
+
+    { "id": "switch-side", "title": "Switch the pitching side", "icon": "arrow.triangle.2.circlepath",
+      "summary": "Score both teams: change who's pitching each half inning.",
+      "steps": [
+        "Tap **Our team pitching** / **Opponent pitching** on the pitching card.",
+        "The board starts fresh for the team now batting.",
+        "If that team was mid-inning, a card asks **Keep** (pick up where they were) or **Reset**."
+      ],
+      "related": ["changing-pitchers", "fix-count"],
+      "codeNames": ["HalfInningMemory", "HalfInningPromptCard"],
+      "keywords": ["half inning", "side", "both teams"],
+      "verified": "2026-12-05" },
+
+    { "id": "changing-pitchers", "title": "Change pitchers", "icon": "person.crop.circle.badge.plus",
+      "summary": "Pick who's pitching for each side.",
+      "steps": [
+        "Tap the pitcher's name on the pitching card.",
+        "The picker shows that team's pitchers first. Use the **All Teams' Players** pill for a sub.",
+        "Not listed? **New Pitcher on …** adds them to the team.",
+        "Putting a player at **P** in the lineup also makes them that side's pitcher."
+      ],
+      "related": ["keys-no-key", "field-positions", "pitching-stats"],
+      "codeNames": ["PitcherPickerScope", "PitcherPositionRule"],
+      "keywords": ["pitcher", "relief", "sub"],
+      "verified": "2026-12-05" },
+
+    { "id": "lineup-gear-sheet", "title": "The lineup sheet", "icon": "gearshape",
+      "summary": "Batting order, positions and notes for both teams.",
+      "steps": [
+        "Tap the gear by the batter on the game screen.",
+        "Tap a player to see their notes and pitch cards. That doesn't change who's up.",
+        "Use the **Order** arrows to move the highlighted batter up or down.",
+        "Tap a row's position button to set where they play this game."
+      ],
+      "tips": ["Looking at a player never makes them the batter - pick the batter on the game screen."],
+      "related": ["bench-put-in", "field-positions", "dh-dp-flex"],
+      "codeNames": ["LineupFieldPositions"],
+      "keywords": ["lineup", "batting order", "gear"],
+      "verified": "2026-12-05" },
+
+    { "id": "bench-put-in", "title": "Bench and Put In Game", "icon": "chair",
+      "summary": "Move several players in or out of the lineup at once.",
+      "steps": [
+        "In the lineup sheet, tap **Select**.",
+        "Check players in the game or on the bench (**All** / **None** per list).",
+        "Tap **Bench N** or **Put N In Game**."
+      ],
+      "tips": ["A bare jersey number has no bench - it can only be removed."],
+      "related": ["lineup-gear-sheet", "quick-lineup"],
+      "codeNames": ["LineupBatchSelection"],
+      "keywords": ["bench", "sub", "substitute"],
+      "verified": "2026-12-05" },
+
+    { "id": "field-positions", "title": "Field positions", "icon": "sportscourt",
+      "summary": "Who plays where, so fielding stats go to the right kid.",
+      "steps": [
+        "In the lineup sheet, tap the field icon beside **Order**.",
+        "Tap a position and pick the player. Each position holds one player per team.",
+        "Changes mid-game only affect pitches from then on."
+      ],
+      "related": ["fielded-by", "dh-dp-flex", "changing-pitchers"],
+      "codeNames": ["FieldPositionsView"],
+      "keywords": ["positions", "defense"],
+      "verified": "2026-12-05" },
+
+    { "id": "dh-dp-flex", "title": "DH and DP/Flex", "icon": "info.circle",
+      "summary": "Record a designated hitter or DP/Flex.",
+      "steps": [
+        "Pick Softball or Baseball (the same switch as Pitch Replay).",
+        "Set a player's position to **DP** (softball) or **DH** (baseball).",
+        "Mark the player who fields but doesn't bat as **Flex - Not Batting** / **Not Batting (DH bats)**.",
+        "Tap **DP/Flex ⓘ** or **DH ⓘ** for the rules and what to tell the umpire."
+      ],
+      "tips": ["PitchMark records it; it doesn't enforce league rules."],
+      "related": ["field-positions", "lineup-gear-sheet"],
+      "codeNames": ["LineupRulesGuideView", "LineupSport"],
+      "keywords": ["designated hitter", "flex", "dp"],
+      "verified": "2026-12-05" },
+
+    { "id": "quick-lineup", "title": "Quick lineup", "icon": "list.number",
+      "summary": "Batters #1-9 for an opponent you don't know.",
+      "steps": [
+        "In the lineup sheet, tap **Set Opponent**.",
+        "Tap **Quick lineup: batters 1–9**.",
+        "Name them later if you learn who they are."
+      ],
+      "related": ["scan-lineup", "bench-put-in"],
+      "keywords": ["opponent", "numbers"],
+      "verified": "2026-12-05" },
+
+    { "id": "scan-lineup", "title": "Scan Opponent Lineup", "icon": "text.viewfinder",
+      "summary": "Read an opponent's lineup from a screenshot.",
+      "steps": [
+        "On Home, use **Scan Opponent Lineup** from the new-game card or the game's ⋯ menu.",
+        "Pick the screenshot. It's read on the phone and never saved.",
+        "Check the batters it found; extra text is under \"Other text found\".",
+        "Save. A coach's live game gets it right away."
+      ],
+      "related": ["quick-lineup", "join-as-assistant"],
+      "codeNames": ["LineupScanSheet", "LineupScanRoute"],
+      "keywords": ["scan", "screenshot", "opponent", "gamechanger"],
+      "verified": "2026-12-05" },
+
+    { "id": "start-live-session", "title": "Invite an assistant to your game", "icon": "antenna.radiowaves.left.and.right",
+      "summary": "Let a second person score the same game live.",
+      "steps": [
+        "Open the game. In the **Key** menu tap **Invite Assistant**.",
+        "Show the QR code or tap **Share Link** / **Copy Link**.",
+        "The assistant opens it (or uses Home → **Join a Game**) and joins.",
+        "Pitches and the scoreboard stay in step on both phones."
+      ],
+      "tips": ["A live room lasts 4 hours and renews itself while you're using it."],
+      "related": ["join-as-assistant", "end-live-session", "pm-display-setup"],
+      "keywords": ["partner", "assistant", "invite", "live", "qr"],
+      "verified": "2026-12-05" },
+
+    { "id": "join-as-assistant", "title": "Join a coach's game", "icon": "person.2",
+      "summary": "Score along with the coach.",
+      "steps": [
+        "Open the coach's link, or on Home tap **Join a Game** and scan their QR code.",
+        "The game opens. Your mode menu reads **Assistant**.",
+        "You can track pitches, results, runners, lineups and positions. Only the coach calls pitches.",
+        "You can add and edit the opponent's players; the coach's own team is view-only."
+      ],
+      "related": ["end-live-session", "track-pitch", "scan-lineup"],
+      "codeNames": ["OpponentPartnerAccess"],
+      "keywords": ["partner", "join", "assistant", "scorer"],
+      "verified": "2026-12-05" },
+
+    { "id": "end-live-session", "title": "End or leave a live game", "icon": "xmark.circle",
+      "summary": "End Live Session (coach) vs Disconnect (assistant).",
+      "steps": [
+        "Coach: **Key** menu → **End Live Session…**. Every phone leaves the room.",
+        "Assistant: mode menu → **Disconnect**. The game goes on for the coach.",
+        "Both are also in each game's ⋯ menu on Home."
+      ],
+      "tips": ["Ending the room doesn't end the game - the coach keeps tracking."],
+      "related": ["start-live-session", "join-as-assistant"],
+      "codeNames": ["HomeLiveLeave"],
+      "keywords": ["end", "disconnect", "leave"],
+      "verified": "2026-12-05" },
+
+    { "id": "pm-display-setup", "title": "Set up PM Display", "icon": "rectangle.on.rectangle",
+      "summary": "A second phone that shows the called code to the player.",
+      "steps": [
+        "Install **PM Display** on the second phone.",
+        "Sign in with the **same account** as the coach's phone.",
+        "It turns sideways and says **Display Mode**.",
+        "On the coach's phone, call pitches with a key. Each code shows big, in its color."
+      ],
+      "tips": ["The Display only ever shows the code - never results, stats or lineups."],
+      "related": ["pm-display-troubleshooting", "call-a-pitch", "keys-no-key"],
+      "keywords": ["display", "second phone", "ipad", "code"],
+      "verified": "2026-12-05" },
+
+    { "id": "pm-display-troubleshooting", "title": "PM Display troubleshooting", "icon": "exclamationmark.triangle",
+      "summary": "What the Display's waiting messages mean.",
+      "steps": [
+        "**Waiting for code…** - it's connected. Call a pitch with a key on the coach's phone.",
+        "**Waiting for primary…** - the coach's phone isn't in charge yet. Open PitchMark on it and open the game.",
+        "No code with **No Key** - there's no code to show. Pick a key in the Key menu.",
+        "To switch accounts, tap the person button and **Sign Out**."
+      ],
+      "related": ["pm-display-setup", "account-in-use"],
+      "keywords": ["display", "waiting"],
+      "verified": "2026-12-05" },
+
+    { "id": "account-in-use", "title": "\"Account In Use\"", "icon": "iphone.gen3.radiowaves.left.and.right",
+      "summary": "One account on two phones: one is in charge.",
+      "steps": [
+        "Only one phone runs the account's games at a time.",
+        "Opening PitchMark on a second phone asks which one should take over.",
+        "To score on two phones, invite an assistant with their own account instead."
+      ],
+      "related": ["start-live-session", "pm-display-troubleshooting"],
+      "keywords": ["two phones", "primary", "device"],
+      "verified": "2026-12-05" },
+
+    { "id": "clip-a-play", "title": "Clip a play during a game", "icon": "video",
+      "summary": "Film up to 60 seconds without leaving the game.",
+      "steps": [
+        "Under the score on the game screen, tap **Clip**.",
+        "Record. It stops on its own at 60 seconds.",
+        "**Discard & Restart** throws away the take and starts again.",
+        "The clip is saved to Moments with the game's info, and files itself into Moments → Games."
+      ],
+      "related": ["tap-marks", "game-info-on-clips", "share-a-clip"],
+      "codeNames": ["GameClipRow"],
+      "keywords": ["video", "camera", "record"],
+      "verified": "2026-12-05" },
+
+    { "id": "tap-marks", "title": "Score while filming", "icon": "hand.tap",
+      "summary": "Tap what happens while you record, review it after.",
+      "steps": [
+        "While a game clip records, tap the strip above Record: **Ball**, **Called K**, **Swing K**, **Foul**, **Hit**, **Out**, **HBP**, **Error**, **+1 Us**, **+1 Them**.",
+        "The live count follows your taps. **Undo** takes one back.",
+        "After saving, a panel on the game screen walks each mark: tap where the pitch went, check the result, save.",
+        "Nothing is recorded until you review it."
+      ],
+      "related": ["clip-a-play", "game-summary"],
+      "codeNames": ["ClipMarkReviewPanel", "ClipMarkRules"],
+      "keywords": ["marks", "film", "score"],
+      "verified": "2026-12-05" },
+
+    { "id": "game-info-on-clips", "title": "Add Game Info to a clip", "icon": "text.bubble",
+      "summary": "Put the score and situation on the video.",
+      "steps": [
+        "After a game clip saves, **Add Game Info?** comes up. Or open the clip → **Add Game Info**.",
+        "The caption is a text overlay you can edit in Overlays.",
+        "Turn on the batter or pitcher chips to link the clip to those players."
+      ],
+      "tips": ["Linked players are off by default."],
+      "related": ["clip-a-play", "overlays-markup-sounds"],
+      "codeNames": ["GameCaptionApplier"],
+      "keywords": ["caption", "players", "tag"],
+      "verified": "2026-12-05" },
+
+    { "id": "edit-a-clip", "title": "Edit a clip", "icon": "slider.horizontal.3",
+      "summary": "Trim, crop, speed, freeze, filters and audio.",
+      "steps": [
+        "In Moments, tap a clip to open it.",
+        "Use the ⋯ menu or the editor buttons: Trim, Crop, Speed, Freeze Frame, Filters, Audio.",
+        "Each editor has **Cancel** and **Save** at the top and a big play button at the bottom.",
+        "**Revert to Original** undoes every edit."
+      ],
+      "tips": ["Overlays always stay on top of other edits."],
+      "related": ["overlays-markup-sounds", "photos-stills"],
+      "codeNames": ["MomentEditorTopBar", "MomentActions"],
+      "keywords": ["trim", "crop", "slow motion", "filter", "edit"],
+      "verified": "2026-12-05" },
+
+    { "id": "overlays-markup-sounds", "title": "Overlays, markup and sounds", "icon": "scribble",
+      "summary": "Text, icons, coaching lines and sound effects.",
+      "steps": [
+        "**Overlays**: add text or icons, pick color and weight, drag into place.",
+        "**Markup**: draw lines, arrows, circles and angles to coach a swing or delivery.",
+        "**Audio**: pick from the built-in sounds and music, or mix your own."
+      ],
+      "related": ["edit-a-clip", "game-info-on-clips"],
+      "codeNames": ["OverlayLayer"],
+      "keywords": ["text", "draw", "music", "sound", "arrow"],
+      "verified": "2026-12-05" },
+
+    { "id": "compare-clips", "title": "Compare two clips", "icon": "square.split.2x1",
+      "summary": "Side by side, played together.",
+      "steps": [
+        "Open a clip and choose **Compare**.",
+        "Pick the second clip and frame each one.",
+        "Play together, then save as a new video."
+      ],
+      "related": ["edit-a-clip"],
+      "codeNames": ["MomentCompareExporter"],
+      "keywords": ["side by side", "swing"],
+      "verified": "2026-12-05" },
+
+    { "id": "mixtapes-folders", "title": "Mixtapes and folders", "icon": "folder",
+      "summary": "Keep clips organized.",
+      "steps": [
+        "Make folders in Moments and move clips in.",
+        "Game clips file themselves into **Games**, one folder per game.",
+        "A **Mixtape** strings clips into one video."
+      ],
+      "related": ["clip-a-play", "share-a-clip"],
+      "keywords": ["folder", "highlight", "reel", "mixtape"],
+      "verified": "2026-12-05" },
+
+    { "id": "photos-stills", "title": "Photos and stills", "icon": "photo",
+      "summary": "Grab a still, edit a photo, remove one.",
+      "steps": [
+        "Open a clip → Photos → **Still from This Video** and pick the exact frame.",
+        "Long press a photo for **Edit Photo** (crop, rotate, filters) or **Remove Photo**.",
+        "Edits can always be reset to the original."
+      ],
+      "related": ["favorites-slideshow", "edit-a-clip"],
+      "codeNames": ["MomentStillGrabberView", "MomentPhotoEditorView"],
+      "keywords": ["picture", "still", "photo"],
+      "verified": "2026-12-05" },
+
+    { "id": "favorites-slideshow", "title": "Favorites and the Home slideshow", "icon": "heart",
+      "summary": "Choose what plays on Home.",
+      "steps": [
+        "Tap the ♥ on a clip, photo or still.",
+        "With any ♥ on this phone, Home's slideshow plays only those.",
+        "Long press a still to hide it. Hidden and ♥ can't both be on."
+      ],
+      "related": ["photos-stills"],
+      "codeNames": ["HomeSlideshowView", "HomeFavorites"],
+      "keywords": ["favorite", "heart", "hide", "slideshow"],
+      "verified": "2026-12-05" },
+
+    { "id": "share-a-clip", "title": "Share a clip", "icon": "square.and.arrow.up",
+      "summary": "Send a clip to family.",
+      "steps": [
+        "Open the clip and tap Share. A video shares as one file, a photo as one picture.",
+        "Game clips can go to your **Quick Send** people - pick them when you clip.",
+        "**Send Clips** opens one message per person. iPhone never lets an app send by itself."
+      ],
+      "related": ["clip-a-play", "mixtapes-folders"],
+      "keywords": ["send", "text", "message", "family"],
+      "verified": "2026-12-05" },
+
+    { "id": "pitching-stats", "title": "Pitching stats", "icon": "chart.bar",
+      "summary": "Pitch counts, strikes, results and hitting the spot.",
+      "steps": [
+        "Open a pitcher from Home → **Players**, or use the stats buttons on the game screen's pitching card.",
+        "See pitches, strike %, results by pitch type, walks, strikeouts and hit batters.",
+        "Calling pitches also shows how often the pitch hit the called spot."
+      ],
+      "tips": ["Percentages are rounded. Unknown pitches count as pitches but not in by-type breakdowns."],
+      "related": ["which-games-count", "hitting-fielding-stats"],
+      "codeNames": ["PitchStatsCalculator", "statPercent"],
+      "keywords": ["strike percentage", "pitch count"],
+      "verified": "2026-12-05" },
+
+    { "id": "hitting-fielding-stats", "title": "Hitting and fielding stats", "icon": "chart.bar.doc.horizontal",
+      "summary": "A player's batting, running and fielding numbers.",
+      "steps": [
+        "Open a player from Home → **Players** → Hitting & Fielding.",
+        "Hitting: AVG, hits by type, walks, strikeouts, RBI and runs.",
+        "Fielding: putouts, assists, errors, double plays and innings by position."
+      ],
+      "tips": ["No RBI on an error or a double play. Fielding comes from who played the position on each pitch."],
+      "related": ["team-stats", "fielded-by"],
+      "codeNames": ["HittingStatLine", "FieldingLedger"],
+      "keywords": ["batting average", "rbi", "errors"],
+      "verified": "2026-12-05" },
+
+    { "id": "team-stats", "title": "Team batting and fielding", "icon": "person.3.sequence",
+      "summary": "The whole team's numbers.",
+      "steps": [
+        "Open the team on Home → **Batting Stats** or **Fielding Stats**.",
+        "The Team row includes jersey-only batters and every run scored."
+      ],
+      "related": ["hitting-fielding-stats", "which-games-count"],
+      "codeNames": ["TeamBattingStatsView"],
+      "verified": "2026-12-05" },
+
+    { "id": "which-games-count", "title": "Which games count in stats", "icon": "checklist",
+      "summary": "Why a game might be missing from the numbers.",
+      "steps": [
+        "Archived games count only if you said so when archiving.",
+        "Friendlies and Scrimmages left out of stats don't count anywhere.",
+        "Only your games count - another coach's games aren't in your stats."
+      ],
+      "related": ["archive-game", "game-types"],
+      "verified": "2026-12-05" },
+
+    { "id": "parent-stats", "title": "Your games in the team's stats", "icon": "person.2.circle",
+      "summary": "How a family's own scoring blends with the coach's.",
+      "steps": [
+        "Tap the ♡ beside your child on the team's roster (**My Kid**).",
+        "In a game you both tracked, your child's numbers come from your game; everyone else's from the coach's.",
+        "A game only you tracked counts whole. Stats say \"Includes N games you tracked\"."
+      ],
+      "tips": ["This is only on your phone - the coach's stats aren't changed."],
+      "related": ["join-team-family", "track-pitch"],
+      "codeNames": ["TeamStatsBlend", "MyPlayersStore"],
+      "keywords": ["my kid", "my players", "family", "blend"],
+      "verified": "2026-12-05" },
+
+    { "id": "players-hub", "title": "A player's page", "icon": "person.crop.square",
+      "summary": "Stats, clips and actions for one player.",
+      "steps": [
+        "Home → **Players** → tap a player.",
+        "Tap the photo circle to add or change their picture.",
+        "The chips along the top edit the player, open their clips and more."
+      ],
+      "related": ["pitching-stats", "hitting-fielding-stats", "link-merge"],
+      "codeNames": ["PlayerStatsHub"],
+      "keywords": ["player", "photo", "profile"],
+      "verified": "2026-12-05" },
+
+    { "id": "my-kid", "title": "Mark your kid (♡ My Kid)", "icon": "heart",
+      "summary": "Tell PitchMark which player is yours. Only you see it.",
+      "steps": [
+        "Open the team's roster (your own team, or one you joined).",
+        "Tap the **♡** beside your kid. It fills in and the row says **My Kid**.",
+        "Your kid now comes first in your game recaps, with a ♡ beside their lines.",
+        "Sending a game feed of **Only my players**? Your kid is already checked.",
+        "Tap the ♡ again to unmark."
+      ],
+      "tips": ["Nobody else sees your ♡ - other families and the coach see their own.", "On a team you joined, games you track count for your kid's stats on your phone."],
+      "related": ["parent-stats", "followers-feeds", "game-summary"],
+      "codeNames": ["MyPlayersStore", "myKidHeart"],
+      "keywords": ["my kid", "child", "son", "daughter", "heart", "my players"],
+      "verified": "2026-12-06" },
+
+    { "id": "roles", "title": "Coach, Scheduler, Family, follower", "icon": "person.badge.key",
+      "summary": "Who can see and change what.",
+      "steps": [
+        "**Coach** (made the team): everything.",
+        "**Scheduler**: edits the schedule, tournaments and official scores.",
+        "**Family**: sees the team, its schedule, games and stats; can track their own games.",
+        "**Follower**: sees only the game feed - results, never pitch calls, codes or keys."
+      ],
+      "related": ["invite-people", "join-team-family", "followers-feeds"],
+      "keywords": ["permissions", "member", "scheduler", "family"],
+      "verified": "2026-12-05" },
+
+    { "id": "invite-people", "title": "Invite a Scheduler or Family", "icon": "person.badge.plus",
+      "summary": "Bring people onto your team.",
+      "steps": [
+        "Open the team → **Team Members**.",
+        "Scheduler: send a single-use link (good for 7 days).",
+        "Family: share the team's family link. Each family asks to join.",
+        "Approve or Decline under **Asking to join**. Home shows \"N asking\" on the team."
+      ],
+      "tips": ["Remove takes someone off. Reset the family link if it got passed around."],
+      "related": ["roles", "join-team-family", "followers-feeds"],
+      "codeNames": ["TeamMembersModel", "JoinRequestBadges"],
+      "keywords": ["invite", "approve", "members", "link"],
+      "verified": "2026-12-05" },
+
+    { "id": "join-team-family", "title": "Join your child's team", "icon": "figure.and.child.holdinghands",
+      "summary": "Ask the coach to let you in.",
+      "steps": [
+        "Open the family link from the coach.",
+        "Your request waits on Home → Teams as **Waiting for the coach** (Cancel there if needed).",
+        "Once approved, the team shows under My Teams marked Joined.",
+        "Open it for the roster, schedule, games and stats. Tap the ♡ beside your child."
+      ],
+      "related": ["parent-stats", "roles", "scheduled-vs-tracked"],
+      "codeNames": ["JoinRequestWatcher", "TeamRosterView"],
+      "keywords": ["join", "family", "parent", "request"],
+      "verified": "2026-12-05" },
+
+    { "id": "followers-feeds", "title": "Followers and game feeds", "icon": "dot.radiowaves.left.and.right",
+      "summary": "Let fans follow a game play by play.",
+      "steps": [
+        "Open the team → **Team Members** → Followers and share the follower link. Approve who asks.",
+        "During a game, tap **Feed** under the score and turn it on.",
+        "Pick who sees it and whether it's everything or just your players. Last names are off unless you turn them on."
+      ],
+      "tips": ["A feed shows results only - never pitch calls, codes or keys."],
+      "related": ["following-a-team", "roles"],
+      "codeNames": ["GameFeedSheet", "TeamFollowersSection"],
+      "keywords": ["feed", "follow", "fans", "grandparents"],
+      "verified": "2026-12-05" },
+
+    { "id": "following-a-team", "title": "Follow a team's games", "icon": "eye",
+      "summary": "Watch plays arrive as they happen.",
+      "steps": [
+        "Open the follower link and wait for the coach to approve.",
+        "Home → Teams → **Following** → the team → a game.",
+        "Each play arrives with the bases and the count. Tap **Pitch** to replay the at-bat.",
+        "**Stop Following** is in the team's ⋯."
+      ],
+      "related": ["followers-feeds"],
+      "codeNames": ["FollowerGameView"],
+      "keywords": ["follow", "feed", "watch"],
+      "verified": "2026-12-05" },
+
+    { "id": "my-teams-opponents", "title": "My Teams and Opponents", "icon": "rectangle.split.1x2",
+      "summary": "Keep your teams apart from the ones you play.",
+      "steps": [
+        "Home → **Teams** shows My Teams on top and Opponents below.",
+        "Long press a team → **Move to …** to switch its side."
+      ],
+      "related": ["make-team"],
+      "codeNames": ["TeamSides"],
+      "verified": "2026-12-05" },
+
+    { "id": "link-merge", "title": "Link and merge players", "icon": "link",
+      "summary": "One kid on two teams, or a duplicate by mistake.",
+      "steps": [
+        "Use **Link Player Across Teams** when the same player is on two rosters.",
+        "Use **Merge Duplicates** when one player was added twice.",
+        "Both keep every pitch and stat."
+      ],
+      "tips": ["Close the open game first - merging is locked while its teams are in use."],
+      "related": ["players-hub", "close-game"],
+      "codeNames": ["ProfileMerge"],
+      "keywords": ["duplicate", "merge", "link"],
+      "verified": "2026-12-05" },
+
+    { "id": "archive-teams-players", "title": "Archive teams and players", "icon": "archivebox",
+      "summary": "Hide what you don't use; stats stay.",
+      "steps": [
+        "Archive a team or player from its row. The confirmation names who's affected.",
+        "A roster's **Remove** puts the player under **Show Removed** with **Restore**.",
+        "Archiving only hides - it never changes stats."
+      ],
+      "related": ["archive-game", "close-game"],
+      "codeNames": ["ArchiveScope"],
+      "keywords": ["hide", "remove", "delete", "restore"],
+      "verified": "2026-12-05" },
+
+    { "id": "team-schedule", "title": "Team Schedule", "icon": "calendar",
+      "summary": "Games, practices and events for the team.",
+      "steps": [
+        "Open the team → **Team Schedule**.",
+        "Add a game (Game / Friendly / Scrimmage) or **Add Practice / Event**.",
+        "Called off? **Mark Canceled** keeps it on the schedule, struck through.",
+        "Members see it on their team page."
+      ],
+      "related": ["calendar", "tournaments", "final-scores"],
+      "codeNames": ["TeamSchedule", "TeamEvent"],
+      "keywords": ["practice", "schedule", "event", "cancel"],
+      "verified": "2026-12-05" },
+
+    { "id": "calendar", "title": "The calendar", "icon": "calendar.circle",
+      "summary": "Every game and event by day.",
+      "steps": [
+        "Home → Games → the calendar button.",
+        "Filled dots are tracked games; outlined dots are scheduled ones and practices.",
+        "Tap a game to open it."
+      ],
+      "related": ["team-schedule", "scheduled-vs-tracked"],
+      "codeNames": ["HomeGamesCalendar"],
+      "verified": "2026-12-05" },
+
+    { "id": "tournaments", "title": "Tournaments", "icon": "trophy",
+      "summary": "One page for the whole weekend.",
+      "steps": [
+        "Home → the trophy button → **Our Tournaments** → new.",
+        "Add games as brackets are set: time, arrive-by, field.",
+        "Fill in Game Day, Uniforms (by day), General Info, Gate Fee, Food, Hotels, Links and Notes.",
+        "On a game row, **Track** starts tracking that game."
+      ],
+      "tips": ["Put the tournament on a team and every member sees it."],
+      "related": ["share-tournament", "meet-spots-directions", "scouting"],
+      "codeNames": ["TourneysView", "TourneyGame"],
+      "keywords": ["tourney", "bracket", "round robin", "uniforms"],
+      "verified": "2026-12-05" },
+
+    { "id": "share-tournament", "title": "Share a tournament", "icon": "square.and.arrow.up",
+      "summary": "Send families a live, read-only page.",
+      "steps": [
+        "Open the tournament and share it. Families open the link or paste it in **Add a Shared Tourney**.",
+        "They see your changes live, and can add their own notes only they see.",
+        "**Stop Sharing** turns the link off. Sharing again makes a new link."
+      ],
+      "related": ["tournaments", "meet-spots-directions"],
+      "codeNames": ["TourneyReadView"],
+      "keywords": ["share", "link", "families"],
+      "verified": "2026-12-05" },
+
+    { "id": "meet-spots-directions", "title": "Meet spots and directions", "icon": "mappin.and.ellipse",
+      "summary": "Show families where to go, even with no signal.",
+      "steps": [
+        "In Game Day, add a meet spot: frame the map and drop marks.",
+        "The map is saved on the phone for fields with no signal.",
+        "Directions open your map app (the one you used last is first)."
+      ],
+      "related": ["find-a-place", "tournaments"],
+      "codeNames": ["TourneySnapshotter"],
+      "keywords": ["map", "directions", "parking", "meet"],
+      "verified": "2026-12-05" },
+
+    { "id": "find-a-place", "title": "Find a Place", "icon": "magnifyingglass",
+      "summary": "Pick a field, park or hotel.",
+      "steps": [
+        "Type to search the map, or long press to drop a pin.",
+        "Have a Google Maps link? Tap **Paste Google Maps Link**.",
+        "Recent places are listed for next time."
+      ],
+      "related": ["meet-spots-directions"],
+      "codeNames": ["GoogleMapsLink", "RecentPlaces"],
+      "keywords": ["venue", "address", "google maps"],
+      "verified": "2026-12-05" },
+
+    { "id": "scouting", "title": "Scouting tournaments", "icon": "binoculars",
+      "summary": "A list of tournaments you might enter.",
+      "steps": [
+        "Tournaments → **Scouting**.",
+        "Add each one you're considering with its dates and notes."
+      ],
+      "related": ["tournaments"],
+      "codeNames": ["TourneyProspect"],
+      "verified": "2026-12-05" },
+
+    { "id": "practice-session", "title": "Pitching practice session", "icon": "target",
+      "summary": "Throw at targets and see how close each pitch was.",
+      "steps": [
+        "Home → **+** → **Pitching**. Pick the pitcher and check the pitches to work on.",
+        "Each pitch is two taps: the target, then where it went.",
+        "**Undo Last** takes back the latest. **End** opens the review."
+      ],
+      "tips": ["No key, no batter - any pitch anywhere."],
+      "related": ["practice-review"],
+      "codeNames": ["PracticeSetupView", "PracticeGrid"],
+      "keywords": ["bullpen", "practice", "accuracy"],
+      "verified": "2026-12-05" },
+
+    { "id": "practice-review", "title": "Reading a practice", "icon": "chart.xyaxis.line",
+      "summary": "Accuracy, misses and what to work on.",
+      "steps": [
+        "The log under the zone shows each pitch's accuracy and most common miss.",
+        "**Practice more** suggests the weakest pitch or spot once there's enough to judge.",
+        "Past sessions are on Home. ⋯ archives or deletes one."
+      ],
+      "related": ["practice-session"],
+      "codeNames": ["PracticeSuggestion", "PracticeReviewView"],
+      "verified": "2026-12-05" },
+
+    { "id": "pitching-keys", "title": "Pitching keys", "icon": "key",
+      "summary": "Build the code grid your pitcher wears.",
+      "steps": [
+        "**Team Supplies** → Your Armband Keys → **Pitching** → new key.",
+        "Set the pitches and the print size.",
+        "Share the free PDF, or order printed keys from the store."
+      ],
+      "related": ["keys-no-key", "call-sheet"],
+      "codeNames": ["GridKeyPrint"],
+      "keywords": ["armband", "wristband", "grid", "print"],
+      "verified": "2026-12-05" },
+
+    { "id": "batting-cards", "title": "Batting Bases & Fielding cards", "icon": "square.grid.3x3",
+      "summary": "Armband sign cards for hitters, runners and fielders.",
+      "steps": [
+        "**Team Supplies** → **Batting Bases & Fielding** → new card.",
+        "Pick how many grids, rows and columns. Type a call in each cell, or use **Quick Fill**.",
+        "**B** bolds, **F** fills, **N** clears. **Randomize** fills the empty cells.",
+        "Print or order the card."
+      ],
+      "related": ["calling-card", "call-sheet"],
+      "codeNames": ["SignGrid", "SignGridQuickFill"],
+      "keywords": ["signs", "armband", "wristband", "bunt", "steal"],
+      "verified": "2026-12-05" },
+
+    { "id": "calling-card", "title": "The coach's calling card", "icon": "list.number",
+      "summary": "Every call on the card with its numbers, A to Z.",
+      "steps": [
+        "On a card's row, tap the numbered-list button.",
+        "Share or print **Full Page** or **Pocket** size.",
+        "Waterproof calling cards are in the store."
+      ],
+      "related": ["batting-cards", "call-sheet"],
+      "codeNames": ["SignGridCallingCard"],
+      "verified": "2026-12-05" },
+
+    { "id": "call-sheet", "title": "The Call Sheet", "icon": "rectangle.grid.3x2",
+      "summary": "Call armband signs from your phone.",
+      "steps": [
+        "From a key or card's **Call**, or in a game: Key menu → **Open Call Sheet**.",
+        "Tap a call; the code shows big. Tap again for the next code for the same call.",
+        "Codes rotate so the same one never shows twice in a row."
+      ],
+      "tips": ["With a game open, call pitches on the game screen so they're recorded."],
+      "related": ["batting-cards", "pitching-keys"],
+      "codeNames": ["CallSheetView", "CodeRotation"],
+      "keywords": ["signs", "call"],
+      "verified": "2026-12-05" },
+
+    { "id": "season-book-cards-sponsors", "title": "Season Book, trading cards and sponsors", "icon": "book.closed",
+      "summary": "Keepsakes and team fundraising.",
+      "steps": [
+        "**Season Book**: Team Supplies → Keepsakes. A hardcover of your Moments, favorites first.",
+        "**Trading cards**: a team's roster → Team Trading Cards. Family packs, or a team set the organizer orders.",
+        "**Team Sponsors**: the roster's Team Sponsors section. The team sells the spot; the coach adds it."
+      ],
+      "tips": ["Photos leave your phone only when you place an order."],
+      "related": ["pitching-keys"],
+      "codeNames": ["SeasonBookSuggestion", "SponsorBadge", "TradingCardTemplate"],
+      "keywords": ["book", "cards", "sponsor", "fundraiser"],
+      "verified": "2026-12-05" },
+
+    { "id": "your-account", "title": "Your account", "icon": "person.crop.circle",
+      "summary": "Sign in, sign out and account settings.",
+      "steps": [
+        "Home → **Account**.",
+        "Change email, see Credits, sign out, or delete the account from there.",
+        "Signing in on a new phone brings your games, teams and stats with you. Clips stay on the phone they were taken on."
+      ],
+      "related": ["account-in-use", "subscription"],
+      "keywords": ["sign in", "sign out", "email", "delete account"],
+      "verified": "2026-12-05" },
+
+    { "id": "subscription", "title": "Subscription", "icon": "star.circle", "draft": true,
+      "summary": "Reserved: the new subscription model goes here.",
+      "steps": ["To be written when the subscription model is final."],
+      "related": ["your-account"],
+      "keywords": ["pro", "subscribe", "season", "price"],
+      "verified": "2026-12-05" }
+  ],
+
+  "buttons": [
+    { "id": "home", "title": "Home", "icon": "house", "article": "home-at-a-glance",
+      "items": [
+        { "icon": "calendar", "label": "Next", "detail": "Your soonest game, practice or event." },
+        { "icon": "dot.radiowaves.left.and.right", "label": "Last / Live", "detail": "The game being tracked now, or the most recent one." },
+        { "icon": "plus", "label": "+ (Games)", "detail": "New game, tournament, team practice or pitching session." },
+        { "icon": "calendar.circle", "label": "Calendar", "detail": "Games and events by day." },
+        { "icon": "trophy", "label": "Trophy", "detail": "Tournaments, Scouting and Shared with Me." },
+        { "icon": "bag", "label": "Team Supplies", "detail": "Armband keys, cards, Call Sheet and the store." },
+        { "icon": "qrcode.viewfinder", "label": "Join a Game", "detail": "Join a coach's live game as the assistant." },
+        { "icon": "person.crop.circle", "label": "Account", "detail": "Account settings, Credits and this Guide." }
+      ] },
+    { "id": "game-top", "title": "Game screen: top", "icon": "rectangle.topthird.inset.filled", "article": "call-vs-track",
+      "items": [
+        { "icon": "arrow.triangle.2.circlepath", "label": "Our team / Opponent pitching", "detail": "Which side is pitching. Switching may ask Keep or Reset." },
+        { "icon": "person.crop.circle", "label": "Pitcher name", "detail": "Change the pitcher." },
+        { "icon": "chart.bar", "label": "Stats buttons", "detail": "This pitcher's numbers for the game." },
+        { "icon": "key", "label": "Key menu", "detail": "Mode, key, Call Sheet, Final Score, Game Summary, Invite Assistant, this Guide." },
+        { "icon": "circle.grid.2x2", "label": "Pitch chips", "detail": "The pitch type. Tap a picked chip again to clear it." }
+      ] },
+    { "id": "game-zone", "title": "Game screen: zone and board", "icon": "square.grid.3x3", "article": "first-pitch",
+      "items": [
+        { "icon": "square.grid.3x3", "label": "Strike zone", "detail": "Where the pitch went (or the spot you're calling)." },
+        { "icon": "arrow.counterclockwise", "label": "Reset", "detail": "Start this pitch over." },
+        { "icon": "arrow.uturn.backward", "label": "Undo", "detail": "Take back the last saved pitch." },
+        { "icon": "figure.baseball", "label": "Batter side", "detail": "Righty or lefty for this batter." },
+        { "icon": "circle.grid.3x3", "label": "Count circles", "detail": "Tap to fix balls, strikes or outs." },
+        { "icon": "rectangle.stack", "label": "Cards", "detail": "Every pitch and runner play in this game." },
+        { "icon": "plusminus", "label": "Score", "detail": "Runs for each team." },
+        { "icon": "video", "label": "Clip", "detail": "Film up to 60 seconds of the game." },
+        { "icon": "dot.radiowaves.left.and.right", "label": "Feed", "detail": "Send the game's plays to followers." },
+        { "icon": "gearshape", "label": "Gear", "detail": "The lineup sheet." }
+      ] },
+    { "id": "result-sheet", "title": "Result sheet", "icon": "list.bullet.clipboard", "article": "result-sheet",
+      "items": [
+        { "icon": "circle.lefthalf.filled", "label": "Swinging / Looking / Ball / Foul", "detail": "What happened if the ball wasn't put in play." },
+        { "icon": "person.fill.checkmark", "label": "Fielded by", "detail": "Who made each out or error. Grayed when nothing needs credit." },
+        { "icon": "sportscourt", "label": "Field", "detail": "Tap where the ball went. Runners and bases are on it." },
+        { "icon": "checkmark.circle", "label": "Safe / Out", "detail": "The batter's result on a ball in play." },
+        { "icon": "arrow.clockwise", "label": "Refresh", "detail": "Clear your picks (never the count)." },
+        { "icon": "square.and.arrow.down", "label": "Save Result", "detail": "Saves. It stays at the top as you scroll." }
+      ] },
+    { "id": "after-save", "title": "After saving", "icon": "checkmark.circle", "article": "undo-edit-review",
+      "items": [
+        { "icon": "arrow.uturn.backward", "label": "Undo", "detail": "Take that pitch back." },
+        { "icon": "pencil", "label": "Edit", "detail": "Open the review on that pitch." },
+        { "icon": "chevron.backward", "label": "Back (review)", "detail": "Return to the result sheet." },
+        { "icon": "checkmark", "label": "Save (review)", "detail": "Save the reviewed pitch. It sits where Save Result was." }
+      ] },
+    { "id": "lineup-sheet", "title": "Lineup sheet", "icon": "gearshape", "article": "lineup-gear-sheet",
+      "items": [
+        { "icon": "arrow.up.arrow.down", "label": "Order", "detail": "Move the highlighted batter up or down." },
+        { "icon": "sportscourt", "label": "Field icon", "detail": "Set every position on a field picture." },
+        { "icon": "info.circle", "label": "DP/Flex ⓘ / DH ⓘ", "detail": "How DP/Flex or DH work." },
+        { "icon": "checkmark.circle", "label": "Select", "detail": "Pick several players to bench or put in." },
+        { "icon": "list.number", "label": "Set Opponent", "detail": "Name the opponent, or a quick lineup of #1-9." }
+      ] },
+    { "id": "moments", "title": "Moments", "icon": "film", "article": "edit-a-clip",
+      "items": [
+        { "icon": "heart", "label": "♥", "detail": "Favorite - plays on Home's slideshow." },
+        { "icon": "eye.slash", "label": "Hide", "detail": "Keep it off Home's slideshow." },
+        { "icon": "ellipsis.circle", "label": "⋯ on a clip", "detail": "Every editor, share, folders and Revert to Original." },
+        { "icon": "folder", "label": "Folders", "detail": "Your folders, Games and Mixtapes." }
+      ] }
+  ]
+}

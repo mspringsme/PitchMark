@@ -93,8 +93,12 @@ struct HalfInningPromptCard: View {
     var body: some View {
         if let prompt = ui.halfInningPrompt {
             VStack(alignment: .leading, spacing: 10) {
-                Text("\(prompt.teamName) at bat")
-                    .font(.headline)
+                HStack {
+                    Text("\(prompt.teamName) at bat")
+                        .font(.headline)
+                    Spacer(minLength: 0)
+                    GuideLink(article: "switch-side", compact: true)
+                }
                 Text("Last time: \(prompt.state.summary)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

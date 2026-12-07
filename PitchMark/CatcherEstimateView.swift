@@ -222,6 +222,9 @@ struct CatcherEstimatePanel: View {
                     .accessibilityIdentifier("estimate.summary")
             }
             .frame(maxWidth: .infinity)
+            .overlay(alignment: .topTrailing) {
+                GuideLink(article: "track-pitch", compact: true)
+            }
 
             HStack(spacing: 10) {
                 Button(action: onReset) {

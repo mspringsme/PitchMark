@@ -1427,6 +1427,61 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
 - `-UITestKeyMemory` turns the memory on in the demo, with a Hawks
   pitcher on the other side.
 
+## The Guide (2026-12-05)
+
+- **Account → Guide** (also the sign-in screen, the game's Key menu and
+  the assistant's mode menu - `GuidePresenter`) replaced Learn PitchMark;
+  the tutorial videos were removed (UI had changed, -91 MB).
+- **Every word is in `PitchMark/Guide/Guide.json`**: articles, Start
+  here, role paths ("I'm a..."), categories, the "What does this button
+  do?" screens and search synonyms. Screens (`GuideViews.swift`) name no
+  feature. Model + search: `GuideContent.swift`.
+- **A feature change updates its article** (and its `verified` date).
+  `GuideTests` fails when an article's `codeNames` vanish from the source,
+  an id it names is missing, an icon isn't an SF Symbol, or a retired name
+  (Learn PitchMark, Tourney Info, Highlight Reel...) creeps back.
+- **`"draft": true` is a hidden, reserved slot** - the `subscription`
+  article waits there for the new subscription model (user, 2026-12-05).
+  Drafts are never shown or searched and can't be in Start here or a role.
+- **A screen's "?" is `GuideLink(article: "id")`** (phase 2, ten
+  screens: result sheet beside Refresh, review header, lineup sheet's
+  Order row, Track Game estimate panel, Invite Assistant, half-inning
+  card, clip review panel, Team Members, Final Score, practice setup).
+  `compact: true` (32 pt) where a row mustn't grow; the result sheet's is
+  an overlay so the sticky bar's math is untouched. Every Guide page has
+  Done - a "?" opens straight on an article with no front page behind it.
+  Screenshots are phase 3. PM Display has a no-op `GuidePresenter`
+  (PitchMarkDisplay/GuidePresenter.swift) because SignInView is shared -
+  there is no `DISPLAY_APP` flag, despite the old `#if`.
+
+## My Kid ♡ (2026-12-05, reworked 2026-12-06)
+
+- **A ♡ at the front of each roster row marks "my kid"** - your own team
+  or one you joined (`myKidHeart`, TeamRosterView). The separate My
+  Players row and sheet are gone (user: "confusing"). Filled ♡ + "My
+  Kid" under the name; the first ♡ on a phone explains it once (Got It /
+  Unmark, `myKid.explained`). UI tests pass `-myKid.explained NO`.
+- Same private store as before (`MyPlayersStore`, `users/{uid}/meta/myPlayers`,
+  only this account reads it). Families: it drives the stats blend as
+  before. Everyone: the kid comes first in game recaps with a ♡ on their
+  lines, and a feed's "Only my players" starts on them
+  (`GameFeedRules.startingMyPlayers`: those in this game's lineup; a pick
+  already made for that feed wins) with "Starts with your ♡ My Kid
+  checked". It never changes a feed's scope or anyone else's view.
+- The store also saves the kids' Hitter ids (`hitters` beside `teams`) so
+  a feed needs no roster load; picks saved before 2026-12-05 have none
+  until the ♡ is tapped again. Guide article: `my-kid`.
+
+## Sign card editor with a hardware keyboard (2026-12-05)
+
+- Picking a cell scrolls its text box, B F N and Quick Fill above the
+  Add to Quick Fill bar (`revealCellEditor`). iOS only does that for the
+  on-screen keyboard; with a hardware keyboard (iPad, or the simulator
+  with Connect Hardware Keyboard on) the field stayed under the bar.
+  That's also why three SignGridUITests failed on this Mac.
+- `-UITestFinalScores` moves the sample tourney two days ahead: its 1 pm
+  game turned past every afternoon and broke the Scheduler test.
+
 ## Known open items
 
 - **`atBatPulse` re-renders the whole tracker every 0.8s** when no batter is
