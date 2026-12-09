@@ -383,10 +383,20 @@ runner lives in the sheet (`selectedRunnerBase`) so Refresh clears it.
   `TrackingMode` raw values stay `coach`/`scout` - every saved pitch
   carries them.
 - **The tracker's top is two cards (2026-11-03)**, built in
-  `pitchSelectionStrip`: who's pitching (Pitching side chips, pitcher,
-  stats buttons) and what's thrown (Key menu - or the assistant's mode
-  menu - and pitch chips). There is no separate top bar any more.
-  The pitching card hugs its contents; the Key card gets the rest.
+  `pitchSelectionStrip`: who's pitching and what's thrown (Key menu - or
+  the assistant's mode menu - and pitch chips). There is no separate top
+  bar any more. The pitching card hugs its contents; the Key card gets
+  the rest.
+- **The pitching card (2026-12-07) became the left column (2026-12-08)** -
+  see "Game screen layout". **Switch** runs the old chips'
+  `handleSelectAwaySide/HomeSide`, so a side with no team still asks for
+  one. UI tests switch sides with `app.setPitchingSide("home"/"away")`
+  (PitchingSide.swift), which reads `pitching.side`'s value.
+- **The lineup sheet's per-team Position / Order row is tight on
+  purpose** (32 pt buttons, 4 pt gaps, DP/Flex drops to ⓘ when narrow):
+  two sit side by side and must fit an iPhone SE. Nothing else goes in
+  that row - the Guide's ? is once at the top beside Select
+  (`LineupFitUITests`, L1).
 - **Gear sheet: Order arrows and field positions (2026-11-03).** Drag
   to reorder is gone; the Order arrows move the selected batter within
   their team. Each row's position button sets this game's position
@@ -538,9 +548,9 @@ Full-screen covers aren't sheets and keep their own top bars.
 - **`.fixedSize(horizontal: true)` on the tracker's control buttons pushes
   content off-screen** by forcing full intrinsic width. Use
   `.frame(maxWidth:)` + `.layoutPriority(1)` instead.
-- The tracker's `ScrollView` fallback is **unconditional**. It used to be gated
-  on `height <= 700`, which left iPhone 17 (874pt) bleeding past the safe area
-  top and bottom while iPhone 17 Pro Max (956pt) looked fine.
+- **The game screen no longer scrolls (2026-12-08)** - see "Game screen
+  layout" below. (It used to sit in an unconditional `ScrollView`; gating
+  that on height left iPhone 17 bleeding past the safe area.)
 - **Launch crash in `swift_getTypeByMangledName` / `resolveOpaqueType` /
   `_findExtendedTypeContextDescriptor` / `buildDescriptorPath`.** Hit **eight
   times** across `undoButtonOverlay`, `resetButtonOverlay` and
@@ -1482,6 +1492,118 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
 - `-UITestFinalScores` moves the sample tourney two days ahead: its 1 pm
   game turned past every afternoon and broke the Scheduler test.
 
+## Game screen layout (2026-12-08, user's redesign)
+
+There's more time between pitches than on them, so the zone is secondary.
+TrackerLayout.swift holds the new pieces (small top-level views - the
+tracker's own type is at the stack limit) and the width math (tested).
+- **Nothing scrolls the whole screen**, and nothing sits under the tab bar:
+  `trackerScrollOrPractice` is the fixed layout (practice keeps its own).
+- **Top row:** matchup (`TrackerMatchupTitle`, moved out of the zone card)
+  + Key menu (or the assistant's mode menu).
+- **Left column** (84 pt, only with a game open): Switch, the batters
+  (`JerseyCellView` 64 x 46 with the last name under the number -
+  `TrackerLayout.batterLastName`, none for "#12"), PITCHING + the pitcher
+  (`ColumnPitchingHeader`), one **Stats** button, Map / gear at the bottom.
+- **Right column:** the chips card, **Game | Zone** (`TrackerViewToggle`,
+  `tracker.view`), then the zone with the **Game panel drawn over it**
+  (`TrackerColumns`) down to the tab bar. `ui.zoneInFront`: a chip tap
+  brings the zone forward; `persistPitchEvent` puts the panel back unless
+  the coach picked Zone (`ui.zonePinnedByUser`). The panel steps aside for
+  a clip's pitch mark. On the **Cards** tab the panel spans the whole
+  screen (the cards don't fit the column); its width is reported as the
+  columns' so it never shifts the layout.
+- **The panel's rows stack to fit** (`ViewThatFits`: header, inning
+  circles in two rows, B/S/O, runners, score) - same controls, same sizes.
+  **Never shrink it with `scaleEffect`**: it drew right but sent taps to
+  the wrong control (2nd base opened 3rd).
+- **Stats** opens `GameStatsAndSummarySheet` (Pitcher | Game).
+- **Second pass (same day):** Switch reads "1/2 Inning" and is as tall as
+  the chips card (`TrackerColumns.topLeft`, measured), so the batter list
+  starts level with Game | Zone. "Saved · Undo · Edit" sits on the Game |
+  Zone toggle (always in view). The Game tab: score + **Pitches** (a
+  toggle; identifier "Cards") centered on top - the count box is gone; tap
+  the score for the − / + popover (`ScoreEditorPopover`); innings on one
+  row (scrolls sideways); count, runners and clips each in a
+  `GamePanelSection` box; the clip chips wrap (`ClipChipFlow`). UI tests
+  reach the count panel through the toggle's Game segment.
+- **The runner diamond's bases are 42 pt apart** (40 pt tap squares): at 30
+  pt a tap on 2nd's middle reached 3rd. Keep them from overlapping.
+- The Saved bar sits just under the Game | Zone toggle when the Game
+  panel is in front, and under the zone when the zone is (`toastTop`) -
+  over the toggle it swallowed Zone taps, over the zone it hid the top
+  row of spots. Calling a pitch from the heat map brings the zone
+  forward (`beginCallFromHeatmap`), like a chip tap.
+- UI tests: `pickChip()` re-picks a chip (that's what brings the zone
+  forward without pinning it); `app.showZone()` / `showGamePanel()` use the
+  toggle. "Game" is also the tab's name - use `app.tabBars.buttons["Game"]`.
+  `TrackerLayoutUITests` (T2-T5), `TrackerLayoutTests` (T1).
+- The no-game screen has no left column (no batters); the 16e looked
+  "cut off" there but fits with a game open.
+- The tracker ignores the keyboard's safe area (`ignoresSafeArea(.keyboard)`):
+  a fixed layout would otherwise squeeze when any keyboard shows. UI tests
+  that type in a sheet wait for it to stop moving before tapping (Pinch
+  Runner's Add missed while the sheet rose for the keyboard).
+
+## Game panel round (2026-12-09)
+
+- **Clips sit at the bottom of the Game panel**; inning, count and
+  runners scroll above them only when they don't fit (`ProgressGameView`).
+- **The runners card is a small field** (`RunnersFieldLayout`,
+  TrackerLayout.swift): bases plus each fielder's number at their
+  position, from `currentDefense` (the pitching team's linked players);
+  faint position names where nobody's placed; outfielders pulled in
+  close (user's call). Numbers take no taps - only the bases' 44 pt
+  squares must stay apart.
+- **Fielders** on that card opens `FieldPositionsView` for the team in
+  the field (`FieldersPresenter`), the same map and `saveFieldPositions`
+  as the lineup sheet's field icon.
+
+## Under the zone, opponent No Key, batter flash (2026-12-09)
+
+- **The first switch to the opponent pitching assumes No Key**
+  (`TrackerKeyRules.asksOpponentKey`, `OpponentKeyPromptPresenter`): a
+  card with a big OK and a small Use a key, once per game (memory
+  `opponentKey`, this phone), Call Pitches only. After OK the
+  opponent's new pitchers start on No Key with no pop-up
+  (`remindsNewPitcher`); after Use a key they're asked as before. Our
+  side is unchanged.
+- **Under the zone card** (ZoneFooter.swift, `TrackerColumns.recent` /
+  `bottomBar`): the current pitcher's last 10 in this game as strikes /
+  balls (`inferredPitchResultType`), their last five as small zones
+  (oldest left, newest outlined; placed like the heat map -
+  `displayLocation` - so a lefty's pitch sits where it was tapped) with
+  "3:06" times (each small zone taller than wide, ball area faint red,
+  strike box faint green); the **game clock** centered in the room left
+  below. The count ("Balls 2  Strikes 0  Outs 1", small words, big
+  numbers, `ZoneCountLine`) sits in the zone card's empty bottom,
+  under the lowest ball spots, and takes no taps. The Saved bar sits
+  over the strip.
+- **The game clock counts DOWN from a time limit** (`GameClock`,
+  default 1:30, the last limit used is the next default). Tap it: ± 1 / 5
+  minutes, Started at (the umpire's start time), the limit, Pause /
+  Resume, Reset. Per game, on this phone only (`GameClockStore`, user's
+  call: no sync). It never starts by itself.
+- **A new batter flashes the selected batter-side button**
+  (`BatterSideOverlay.flashCount`, `ui.batterFlashCount` from
+  `selectedBatterId`).
+
+## Heat map and Send Clips fixes (2026-12-08)
+
+- **The heat map places each pitch by its own batter's side**
+  (`StrikeZoneHeatmapView.displayLocation`): it's drawn as the game screen
+  draws a righty (Out left, In right), so a lefty's In/Out are swapped -
+  before, a lefty's outside pitch showed inside. Tap spots are named for
+  the at-bat batter's side; the at-bat map shows "Bats Left/Right" and
+  opens on All pitches.
+- **Send Clips lists everyone on Quick Send** (`ClipSendQueue.sendMessages`):
+  a person added after clips were recorded gets this game's clips they
+  haven't had (`isCatchUp`; `markSent` adds them to the clip). Before, only
+  people a clip was recorded for appeared.
+- **Who Gets Clips: a name opens its own Edit sheet** (`QuickSendEditSheet`);
+  the Add form only adds. Tapping a name used to turn the form into Edit
+  for that person, so the next "new" person overwrote them.
+
 ## Known open items
 
 - **`atBatPulse` re-renders the whole tracker every 0.8s** when no batter is
@@ -1562,7 +1684,9 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
   inning a pitch was first seen in is kept. `GameFeedWriterHook` drives it
   from the tracker; its signature string is only built while a feed is
   attached.
-- Screens: the clip row's Feed button (`GameFeedSheet`), Team Members →
+- Screens: the Key menu's (or the assistant's mode menu's) Game Feed…
+  (`GameFeedMenu`, `GameFeedPresenter`, 2026-12-09 - was a button on the
+  clip row) opening `GameFeedSheet`, Team Members →
   Followers (`TeamFollowersSection`, its share sheet goes through
   `TeamMembersModel.shareItems` - no sheet on a List section), Home →
   Teams → Following (`FollowedTeamsSection` → `FollowerTeamFeedsView` →
@@ -2007,9 +2131,11 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
   - never a pitch.
 - The strip is camera-only, so it's checked on a phone; UI tests seed
   marks with `-UITestClipMarks`.
-- **After a game clip saves, "Add Game Info?" comes first** (the Moments
-  camera's `GameCaptionSheet`: caption + linked players, applied with
-  `GameCaptionApplier`), then the marks' review (`ClipCaptionPrompt`,
-  `beginReview`). The marks ride the queued clip (`QueuedClip.plays`,
+- **A finished game clip gets its game info on its own (2026-12-08, user)**:
+  no "Add Game Info?" sheet - `GameClipAutoCaption.options` (the sheet's
+  defaults: batter, inning, game, date, 3 s fade) applied in the
+  background through `GameCaptionApplier`, no players linked, and the
+  marks' review starts at once. Change it later from the clip's Add Game
+  Info in Moments. The Moments camera outside a game still asks. The marks ride the queued clip (`QueuedClip.plays`,
   optional) - Send Clips shows them under each clip and the message
   says them ("Inning 3 · #12 Juju (Hit · +1 Us)").

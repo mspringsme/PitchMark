@@ -52,10 +52,6 @@ struct GameClipBarModifier: ViewModifier {
     @StateObject private var ui = GameClipUI()
     /// Tap marks while recording (ClipMarks.swift, 2026-12-01).
     @StateObject private var markRecorder = ClipMarkRecorder()
-    /// "Add Game Info?" after a clip saves (as the Moments camera asks),
-    /// then the marks' review.
-    @State private var captionPrompt: ClipCaptionPrompt? = nil
-    @State private var isApplyingCaption = false
     @State private var lastHalf: HalfInningKey?
     @State private var saveError: String?
 
@@ -97,34 +93,6 @@ struct GameClipBarModifier: ViewModifier {
                 }
                 .ignoresSafeArea()
             }
-            .appSheet(item: $captionPrompt, chrome: .none) { prompt in
-                GameCaptionSheet(
-                    context: prompt.context,
-                    initialOptions: nil,
-                    momentCount: 1,
-                    onApply: { options, links in
-                        captionPrompt = nil
-                        linkPlayers(links, to: prompt.momentId)
-                        isApplyingCaption = true
-                        GameCaptionApplier.apply(momentId: prompt.momentId, context: prompt.context, options: options,
-                                                 authManager: authManager) { _ in
-                            Task { @MainActor in
-                                isApplyingCaption = false
-                                beginReview(prompt)
-                            }
-                        }
-                    },
-                    onSkip: { links in
-                        captionPrompt = nil
-                        linkPlayers(links, to: prompt.momentId)
-                        beginReview(prompt)
-                    }
-                )
-                .interactiveDismissDisabled()
-            }
-            .overlay {
-                if isApplyingCaption { GameCaptionWorkingOverlay(text: "Adding game info…") }
-            }
             .appSheet(isPresented: $ui.showRecipients, chrome: .handle) {
                 QuickSendListSheet(store: store)
             }
@@ -140,20 +108,6 @@ struct GameClipBarModifier: ViewModifier {
                 primaryAction: {},
                 secondaryTitle: "Cancel"
             )
-    }
-
-    /// The marks' review (ClipMarks.swift), once the game info is settled.
-    private func beginReview(_ prompt: ClipCaptionPrompt) {
-        guard !prompt.marks.isEmpty else { return }
-        ClipMarkReviewCenter.shared.begin(momentId: prompt.momentId, marks: prompt.marks, videoURL: prompt.videoURL)
-    }
-
-    /// The players switched on in "Add Game Info?" (as Moments does).
-    private func linkPlayers(_ tags: [MomentPlayerTag], to momentId: String) {
-        guard !tags.isEmpty else { return }
-        let encoded = tags.compactMap { try? Firestore.Encoder().encode($0) }
-        authManager.updateMomentFields(momentId: momentId, fields: ["playerTags": encoded]) { _ in }
-        PlayerMomentsIndex.shared.refresh(authManager, force: true)
     }
 
     /// Saves the take as a Moment with the game on it, then queues it for
@@ -178,12 +132,16 @@ struct GameClipBarModifier: ViewModifier {
                 let savedVideo = saveLocalMomentVideo(from: url, momentId: id, autoBackupToPhotos: true)
                 Task { @MainActor in
                     let video = savedVideo ? localMomentVideoURL(for: id) : nil
+                    // No "Add Game Info?" sheet (2026-12-08, user): the default
+                    // game info goes on in the background, so the coach is
+                    // straight back to the pitch / play. It can be changed
+                    // later from the clip's Add Game Info in Moments.
                     if let context {
-                        // "Add Game Info?" first, like any Moment captured in
-                        // a game; the marks' review follows it.
-                        let prompt = ClipCaptionPrompt(momentId: id, context: context, marks: marks, videoURL: video)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { captionPrompt = prompt }
-                    } else if !marks.isEmpty {
+                        GameCaptionApplier.apply(momentId: id, context: context,
+                                                 options: GameClipAutoCaption.options,
+                                                 authManager: authManager) { _ in }
+                    }
+                    if !marks.isEmpty {
                         ClipMarkReviewCenter.shared.begin(momentId: id, marks: marks, videoURL: video)
                     }
                     store.enqueue(momentId: id, gameId: gameId, half: half, batterName: batter,
@@ -199,13 +157,12 @@ struct GameClipBarModifier: ViewModifier {
     }
 }
 
-/// A saved game clip waiting on "Add Game Info?", then its marks' review.
-struct ClipCaptionPrompt: Identifiable {
-    var id: String { momentId }
-    let momentId: String
-    let context: MomentGameContext
-    let marks: [ClipMark]
-    let videoURL: URL?
+/// What a finished game clip gets on its own (2026-12-08): the default
+/// game info - batter, inning, game, date, 3 s with a fade - and no players
+/// linked (linking stays opt-in, 2026-11-16).
+enum GameClipAutoCaption {
+    static var options: GameCaptionOptions { GameCaptionOptions() }
+    static let linksPlayers = false
 }
 
 /// What the clip bar's buttons open. Shared by the tab bar accessory and
@@ -243,15 +200,11 @@ struct GameClipRow: View {
                         .padding(.vertical, 4)
                         .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
                 }
-                HStack(spacing: 6) {
-                    GameClipBar(store: store, pendingCount: pending,
-                                onClip: { ui.showCamera = true },
-                                onEditRecipients: { ui.showRecipients = true },
-                                onTray: { ui.openTray() })
-                    if flags.flags.isOn(.gameFeeds) {
-                        GameFeedButton(clip: clip)
-                    }
-                }
+                // The game feed moved to the Key menu (2026-12-09, user).
+                GameClipBar(store: store, pendingCount: pending,
+                            onClip: { ui.showCamera = true },
+                            onEditRecipients: { ui.showRecipients = true },
+                            onTray: { ui.openTray() })
             }
         }
     }
@@ -345,11 +298,15 @@ struct GameClipBar: View {
     let onTray: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            if showsClipButton { GameClipButton(action: onClip) }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+        // Clip and the tray on top; the Quick Send chips wrap onto lines
+        // below rather than scrolling sideways (2026-12-08).
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                if showsClipButton { GameClipButton(action: onClip) }
+                Spacer(minLength: 0)
+                GameClipTrayButton(pendingCount: pendingCount, action: onTray)
+            }
+            ClipChipFlow(spacing: 6) {
                     if store.recipients.isEmpty {
                         Button(action: onEditRecipients) {
                             Label("Who gets clips?", systemImage: "person.badge.plus")
@@ -386,11 +343,53 @@ struct GameClipBar: View {
                         .accessibilityLabel("Edit Quick Send list")
                         .accessibilityIdentifier("clipBar.editRecipients")
                     }
-                }
             }
-
-            GameClipTrayButton(pendingCount: pendingCount, action: onTray)
         }
+    }
+}
+
+/// Lays its children left to right, starting a new line when one doesn't
+/// fit - the clip row's Quick Send chips (2026-12-08).
+struct ClipChipFlow: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let rows = arrange(subviews, width: width)
+        let height = rows.last.map { $0.y + $0.height } ?? 0
+        let used = rows.map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? used, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for row in arrange(subviews, width: bounds.width) {
+            var x = bounds.minX
+            for index in row.items {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: bounds.minY + row.y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+        }
+    }
+
+    private struct Row { var items: [Int] = []; var y: CGFloat = 0; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> [Row] {
+        var rows: [Row] = []
+        var current = Row()
+        for (index, subview) in subviews.enumerated() {
+            let size = subview.sizeThatFits(.unspecified)
+            let needed = current.items.isEmpty ? size.width : current.width + spacing + size.width
+            if !current.items.isEmpty, needed > width {
+                rows.append(current)
+                current = Row(y: current.y + current.height + spacing)
+            }
+            current.width = current.items.isEmpty ? size.width : current.width + spacing + size.width
+            current.height = max(current.height, size.height)
+            current.items.append(index)
+        }
+        if !current.items.isEmpty { rows.append(current) }
+        return rows
     }
 }
 
@@ -419,8 +418,12 @@ struct ClipSendSheet: View {
     private var gameClips: [QueuedClip] { store.clips(forGame: gameId) }
 
     private var messages: [PendingClipMessage] {
-        ClipSendQueue.pendingMessages(clips: gameClips, recipients: store.recipients,
-                                      onlyClipId: onlyClipId)
+        // Send Now for one clip: just who it's waiting for. Otherwise
+        // everyone on the list (ClipSendQueue.sendMessages).
+        if let onlyClipId {
+            return ClipSendQueue.pendingMessages(clips: gameClips, recipients: store.recipients, onlyClipId: onlyClipId)
+        }
+        return ClipSendQueue.sendMessages(clips: gameClips, recipients: store.recipients)
     }
 
     var body: some View {
@@ -436,7 +439,9 @@ struct ClipSendSheet: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(message.recipient.name).font(.body.weight(.semibold))
-                                Text("\(message.clipIds.count) clip\(message.clipIds.count == 1 ? "" : "s")")
+                                Text(message.isCatchUp
+                                     ? "Added later - \(message.clipIds.count) clip\(message.clipIds.count == 1 ? "" : "s") from this game"
+                                     : "\(message.clipIds.count) clip\(message.clipIds.count == 1 ? "" : "s")")
                                     .font(.footnote).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -608,7 +613,9 @@ struct QuickSendListSheet: View {
     @ObservedObject var store: ClipShareStore
     @Environment(\.dismiss) private var dismiss
 
-    @State private var editingId: String?
+    /// A person being edited in their own sheet (2026-12-08): the form
+    /// below only ever adds, so a tapped name can't get overwritten.
+    @State private var editing: QuickSendRecipient?
     @State private var name = ""
     @State private var address = ""
     @State private var error: String?
@@ -623,10 +630,7 @@ struct QuickSendListSheet: View {
                     }
                     ForEach(store.recipients) { person in
                         Button {
-                            editingId = person.id
-                            name = person.name
-                            address = person.address
-                            error = nil
+                            editing = person
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(person.name).foregroundStyle(.primary)
@@ -643,7 +647,7 @@ struct QuickSendListSheet: View {
                     Text("Tap a name on the game screen to pick who new clips go to. Nobody picked keeps a clip in Moments, just for you.")
                 }
 
-                Section(editingId == nil ? "Add Someone" : "Edit") {
+                Section("Add Someone") {
                     TextField("Name (Grandma)", text: $name)
                         .textContentType(.name)
                         .accessibilityIdentifier("quickSend.name")
@@ -655,13 +659,13 @@ struct QuickSendListSheet: View {
                     if let error {
                         Text(error).font(.footnote).foregroundStyle(.red)
                     }
-                    Button(editingId == nil ? "Add" : "Save") { saveEntry() }
+                    Button("Add") { saveEntry() }
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || address.trimmingCharacters(in: .whitespaces).isEmpty)
                         .accessibilityIdentifier("quickSend.save")
-                    if editingId != nil {
-                        Button("Cancel Edit") { clearEntry() }
-                    }
                 }
+            }
+            .appSheet(item: $editing, chrome: .handle) { person in
+                QuickSendEditSheet(store: store, person: person)
             }
             .navigationTitle("Who Gets Clips")
             .navigationBarTitleDisplayMode(.inline)
@@ -674,12 +678,12 @@ struct QuickSendListSheet: View {
     }
 
     private func saveEntry() {
-        guard let person = QuickSendRules.recipient(name: name, address: address, id: editingId ?? UUID().uuidString) else {
+        guard let person = QuickSendRules.recipient(name: name, address: address) else {
             error = "Enter a name and a phone number or email address."
             return
         }
         guard store.save(person) else {
-            error = store.recipients.count >= QuickSendRules.maxRecipients && editingId == nil
+            error = store.recipients.count >= QuickSendRules.maxRecipients
                 ? "The list holds \(QuickSendRules.maxRecipients) people."
                 : "That number or email is already on the list."
             return
@@ -688,9 +692,70 @@ struct QuickSendListSheet: View {
     }
 
     private func clearEntry() {
-        editingId = nil
         name = ""
         address = ""
         error = nil
+    }
+}
+
+/// One Quick Send person, edited on their own (2026-12-08).
+struct QuickSendEditSheet: View {
+    @ObservedObject var store: ClipShareStore
+    let person: QuickSendRecipient
+    @State private var name: String
+    @State private var address: String
+    @State private var error: String?
+    @Environment(\.dismiss) private var dismiss
+
+    init(store: ClipShareStore, person: QuickSendRecipient) {
+        self.store = store
+        self.person = person
+        _name = State(initialValue: person.name)
+        _address = State(initialValue: person.address)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name", text: $name)
+                        .textContentType(.name)
+                        .accessibilityIdentifier("quickSend.edit.name")
+                    TextField("Phone number or email", text: $address)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("quickSend.edit.address")
+                    if let error {
+                        Text(error).font(.footnote).foregroundStyle(.red)
+                    }
+                }
+                Section {
+                    Button("Remove \(person.name)", role: .destructive) {
+                        store.remove(person.id)
+                        dismiss()
+                    }
+                }
+            }
+            .navigationTitle("Edit")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        guard let updated = QuickSendRules.recipient(name: name, address: address, id: person.id) else {
+                            error = "Enter a name and a phone number or email address."
+                            return
+                        }
+                        guard store.save(updated) else {
+                            error = "That number or email is already on the list."
+                            return
+                        }
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("quickSend.edit.save")
+                }
+            }
+        }
     }
 }

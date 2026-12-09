@@ -89,6 +89,31 @@ struct GameFeedButton: View {
     }
 }
 
+/// The game feed sheet, from the tracker's Key / mode menu (2026-12-09).
+/// A modifier so the tracker's own type doesn't grow.
+struct GameFeedPresenter: ViewModifier {
+    @Binding var isPresented: Bool
+    let clip: GameClipContext
+
+    func body(content: Content) -> some View {
+        content.appSheet(isPresented: $isPresented, chrome: .handle) {
+            GameFeedSheet(clip: clip)
+        }
+    }
+}
+
+enum GameFeedMenu {
+    /// The menu item shows where the old button did: a game open, feeds on.
+    static func isOffered(_ clip: GameClipContext) -> Bool {
+        clip.isActive && clip.gameId != nil && AppFeatureFlagStore.shared.flags.isOn(.gameFeeds)
+    }
+
+    @MainActor static var title: String {
+        let writer = GameFeedWriter.shared
+        return (writer.feed != nil && writer.feed?.audience != .nobody) ? "Game Feed (On)…" : "Game Feed…"
+    }
+}
+
 struct GameFeedSheet: View {
     let clip: GameClipContext
 

@@ -139,6 +139,81 @@ enum TrackerKeyRules {
 /// struct that reads only `ui`, so the tracker's body stays small (CLAUDE.md
 /// stack notes). "Use {key}" goes back through `ui.requestedKeyId`; "Choose
 /// a Key" opens the key sheet.
+// MARK: The opponent's half-inning (2026-12-09)
+
+extension TrackerKeyRules {
+    enum OpponentKey: String {
+        case noKey = "nokey"
+        case useKey = "key"
+    }
+
+    /// The first switch to the opponent pitching asks, once per game, when
+    /// calling pitches (the same games the per-pitcher reminder is for).
+    static func asksOpponentKey(newSide: GameSide, mode: TrackingMode, joinedTeamGame: Bool,
+                                answered: OpponentKey?) -> Bool {
+        newSide == .away && answered == nil && showsKeyReminder(mode: mode, joinedTeamGame: joinedTeamGame)
+    }
+
+    /// Whether a new pitcher with no choice yet gets the "No key for {name}"
+    /// pop-up. Our side always does; the opponent's only after Use a key -
+    /// before an answer the opponent prompt is up, after OK they're tracked.
+    static func remindsNewPitcher(side: GameSide, opponentKey: OpponentKey?) -> Bool {
+        side == .home || opponentKey == .useKey
+    }
+}
+
+/// "{Opponent} pitching - No Key": a big OK and a small Use a key. A card
+/// over the game, attached at the tracker's root.
+struct OpponentKeyPromptPresenter: ViewModifier {
+    @ObservedObject var ui: TrackerUIState
+    let onAnswer: (TrackerKeyRules.OpponentKey) -> Void
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if let team = ui.opponentKeyPrompt {
+                ZStack {
+                    Color.black.opacity(0.35).ignoresSafeArea()
+                    VStack(spacing: 14) {
+                        Image(systemName: "key.slash")
+                            .font(.system(size: 30, weight: .semibold))
+                        Text("\(team) pitching - No Key")
+                            .font(.title3.weight(.bold))
+                            .multilineTextAlignment(.center)
+                        Text("You're tracking their pitches, so their pitchers stay on No Key for this game.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button {
+                            ui.opponentKeyPrompt = nil
+                            onAnswer(.noKey)
+                        } label: {
+                            Text("OK")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.pitchMarkActiveGray)
+                        .accessibilityIdentifier("opponentKey.ok")
+                        Button("Use a key") {
+                            ui.opponentKeyPrompt = nil
+                            onAnswer(.useKey)
+                        }
+                        .font(.footnote)
+                        .accessibilityIdentifier("opponentKey.useKey")
+                    }
+                    .padding(22)
+                    .frame(maxWidth: 320)
+                    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(.systemBackground)))
+                    .shadow(radius: 16)
+                    .padding(24)
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: ui.opponentKeyPrompt)
+    }
+}
+
 struct KeyReminderPresenter: ViewModifier {
     @ObservedObject var ui: TrackerUIState
     @State private var isPresented = false

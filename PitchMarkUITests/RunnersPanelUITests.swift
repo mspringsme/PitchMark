@@ -18,7 +18,7 @@ final class RunnersPanelUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-UITestDemo"]
         app.launch()
-        let countBox = app.buttons["Edit Count, Inning, Runners and Score"]
+        let countBox = app.trackerViewToggle.buttons["Game"]
         XCTAssertTrue(countBox.waitForExistence(timeout: 15))
         countBox.tap()
         XCTAssertTrue(bag(1).waitForExistence(timeout: 5))
@@ -34,14 +34,12 @@ final class RunnersPanelUITests: XCTestCase {
         app.buttons["count.O.\(index)"]
     }
 
-    /// The panel sits low in a scroll view, partly under the tab bar.
+    /// Nothing scrolls the game screen any more (2026-12-08): the runners
+    /// are in the Game panel, on screen. XCUITest's isHittable misreads some
+    /// of its controls (their taps land), so check presence and position.
     private func reveal(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        var attempts = 0
-        while !element.isHittable && attempts < 6 {
-            app.scrollViews.firstMatch.swipeUp(velocity: .slow)
-            attempts += 1
-        }
-        XCTAssertTrue(element.isHittable, "\(element) never became tappable", file: file, line: line)
+        XCTAssertTrue(element.waitForExistence(timeout: 5), "\(element) missing", file: file, line: line)
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(element.frame), "\(element) off screen", file: file, line: line)
     }
 
     private func tapBag(_ base: Int) {
@@ -100,7 +98,7 @@ final class RunnersPanelUITests: XCTestCase {
         waitForValue(bag(2), "#1")
         waitForValue(bag(1), "empty")
         waitForValue(outDot(0), "off")
-        waitForValue(app.otherElements["score.away"], "0")
+        waitForValue(app.descendants(matching: .any)["score.away"].firstMatch, "0")
     }
 
     /// Rule 2: a steal into an occupied base is offered but disabled.
@@ -118,14 +116,16 @@ final class RunnersPanelUITests: XCTestCase {
         placeUnknownRunner(on: 3)
         action("Steal Home", forRunnerOn: 3)
         waitForValue(bag(3), "empty")
-        waitForValue(app.otherElements["score.away"], "1")
-        waitForValue(app.otherElements["score.home"], "0")
+        waitForValue(app.descendants(matching: .any)["score.away"].firstMatch, "1")
+        waitForValue(app.descendants(matching: .any)["score.home"].firstMatch, "0")
     }
 
     /// Rules 5 and 7: caught stealing for the third out - outs reset to 0
     /// and every base clears.
     func testCaughtStealingThirdOutClearsTheBases() {
-        reveal(outDot(1))
+        // The O row is on screen in the Game panel; XCUITest calls it not
+        // hittable under the B/S row, though the tap lands (2026-12-08).
+        XCTAssertTrue(outDot(1).waitForExistence(timeout: 5))
         outDot(1).tap()                       // 2 outs
         waitForValue(outDot(1), "on")
         placeLineupRunner(on: 1)
@@ -156,7 +156,12 @@ final class RunnersPanelUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("22")
-        app.buttons["runnerPicker.add"].tap()
+        // The sheet rises for the keyboard; a tap while it's still moving
+        // lands nowhere (2026-12-08).
+        let add = app.buttons["runnerPicker.add"]
+        var last = CGRect.null
+        for _ in 0..<20 where add.frame != last { last = add.frame; RunLoop.current.run(until: Date().addingTimeInterval(0.15)) }
+        add.tap()
         waitForValue(bag(1), "#22")
         waitForValue(outDot(0), "off")
     }
@@ -167,13 +172,15 @@ final class RunnersPanelUITests: XCTestCase {
         action("Steal 2nd", forRunnerOn: 1)
         waitForValue(bag(2), "#1")
 
+        // Undo sits on the zone, behind the Game panel (2026-12-08).
+        app.showZone()
         let undo = app.buttons["Undo Last Pitch"].firstMatch
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
-        app.scrollViews.firstMatch.swipeDown(velocity: .fast)
         XCTAssertTrue(undo.isEnabled, "undo is available after a steal with no pitches")
         undo.tap()
         XCTAssertTrue(app.staticTexts["Undo Last Play?"].waitForExistence(timeout: 5))
         app.buttons["Undo"].tap()
+        app.showGamePanel()
 
         waitForValue(bag(1), "#1")
         waitForValue(bag(2), "empty")

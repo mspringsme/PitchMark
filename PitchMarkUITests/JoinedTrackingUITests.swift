@@ -52,26 +52,20 @@ final class JoinedTrackingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Open Call Sheet"].waitForNonExistence(timeout: 3), "the menu closed")
 
         // Sycos have no roster: one tap gives them batters 1-9.
-        let opponent = app.buttons["Opponent pitching"].firstMatch
-        for _ in 0..<3 where !opponent.isHittable { app.swipeDown() }
-        opponent.tap()
+        app.setPitchingSide("away")
         let quick = app.buttons["opponent.quickLineup"]
         XCTAssertTrue(quick.waitForExistence(timeout: 5))
         quick.tap()
         XCTAssertTrue(quick.waitForNonExistence(timeout: 5), "the sheet closes")
 
         // Reds pitching: the Sycos bat - 1 through 9, none of the Reds' 7 or 12.
-        let ours = app.buttons["Our team pitching"].firstMatch
-        for _ in 0..<3 where !ours.isHittable { app.swipeDown() }
-        ours.tap()
+        app.setPitchingSide("home")
         XCTAssertTrue(app.buttons["9"].firstMatch.waitForExistence(timeout: 5), "Sycos #9")
         XCTAssertTrue(app.buttons["1"].firstMatch.exists)
         XCTAssertFalse(app.buttons["12"].exists, "Juju (12) isn't batting for the Sycos")
 
         // Their pitcher: any of the quick batters (Players - nobody is at P).
-        let opp = app.buttons["Opponent pitching"].firstMatch
-        for _ in 0..<3 where !opp.isHittable { app.swipeDown() }
-        opp.tap()
+        app.setPitchingSide("away")
         let theirPicker = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Select a pitcher'")).firstMatch
         XCTAssertTrue(theirPicker.waitForExistence(timeout: 5))
         theirPicker.tap()

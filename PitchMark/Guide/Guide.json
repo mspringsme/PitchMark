@@ -25,11 +25,11 @@
 
   "categories": [
     { "id": "getting-started", "title": "Getting started", "icon": "flag",
-      "articles": ["home-at-a-glance", "make-team", "start-game", "first-pitch", "find-stats-clips"] },
+      "articles": ["home-at-a-glance", "make-team", "start-game", "first-pitch", "game-screen", "find-stats-clips"] },
     { "id": "games", "title": "Games", "icon": "baseball",
       "articles": ["start-game", "scheduled-vs-tracked", "game-types", "final-scores", "game-summary", "archive-game", "close-game"] },
     { "id": "pitches", "title": "Pitches & results", "icon": "scope",
-      "articles": ["call-vs-track", "keys-no-key", "call-a-pitch", "track-pitch", "result-sheet", "runners", "fielded-by", "walks-ks-hbp", "undo-edit-review", "fix-count", "base-running", "pitch-cards", "switch-side", "changing-pitchers"] },
+      "articles": ["game-screen", "call-vs-track", "keys-no-key", "call-a-pitch", "track-pitch", "result-sheet", "runners", "fielded-by", "walks-ks-hbp", "undo-edit-review", "fix-count", "base-running", "pitch-cards", "switch-side", "changing-pitchers"] },
     { "id": "lineups", "title": "Lineups", "icon": "list.number",
       "articles": ["lineup-gear-sheet", "bench-put-in", "field-positions", "dh-dp-flex", "quick-lineup", "scan-lineup"] },
     { "id": "live", "title": "Live games & PM Display", "icon": "antenna.radiowaves.left.and.right",
@@ -150,14 +150,14 @@
     { "id": "first-pitch", "title": "Record your first pitch", "icon": "hand.tap",
       "summary": "Pick a pitch, tap where it went, say what happened, save.",
       "steps": [
-        "Pick the pitch type chip (Fastball, Change, ...). In **Track Game** you can skip it and it's saved as Unknown.",
+        "Pick the pitch type chip (Fastball, Change, ...) - the strike zone comes forward. In **Track Game** you can tap **Zone** instead and it's saved as Unknown.",
         "Tap the strike zone where the pitch went.",
         "The result sheet opens. Pick **Swinging**, **Looking**, **Ball**, **Foul** - or for a ball in play, tap the field where it went and pick **Safe** or **Out**.",
         "Tap **Save Result**. The count, outs and next batter update.",
-        "A bar shows **Saved · Undo · Edit** for a few seconds in case you need to fix it."
+        "A bar shows **Saved · Undo · Edit** over the Game | Zone toggle for a few seconds in case you need to fix it."
       ],
       "tips": ["Calling pitches with a key adds one step: the code shows, then you tap where it went."],
-      "related": ["call-vs-track", "result-sheet", "undo-edit-review"],
+      "related": ["game-screen", "call-vs-track", "result-sheet", "undo-edit-review"],
       "codeNames": ["PitchSaveReview", "SavedPitchToastBar"],
       "keywords": ["record", "save", "pitch"],
       "verified": "2026-12-05" },
@@ -215,7 +215,7 @@
     { "id": "game-summary", "title": "Game summary", "icon": "list.bullet.rectangle",
       "summary": "Line score, key plays, standouts and clips for one game.",
       "steps": [
-        "During a game: the Key menu → **Game Summary…**.",
+        "During a game: **Stats** in the left column → **Game**, or the Key menu → **Game Summary…**.",
         "After a game: tap it in Home's Games list.",
         "**Plays & Clips** lists the key plays in order. A clip tied to a play rides on its row.",
         "Tap **Replay** on a key play to see the pitch and the play animated."
@@ -246,6 +246,24 @@
       "related": ["archive-teams-players", "end-live-session"],
       "codeNames": ["OpenGameLock"],
       "verified": "2026-12-05" },
+
+    { "id": "game-screen", "title": "The game screen", "icon": "rectangle.split.2x1",
+      "summary": "Where everything is during a game.",
+      "steps": [
+        "Across the top: the matchup, and the **Key** menu on the right.",
+        "The left column: **⇄ 1/2 Inning** (switch sides), the batters (number and last name), who's **PITCHING** with their pitcher, **Stats**, then **Map** and the gear.",
+        "On the right: the pitch chips, then **Game | Zone**.",
+        "**Game** shows the score and **Pitches** on top, then the inning, the count and runners, with clips at the bottom - it's in front between pitches. Tap the score to change it.",
+        "The runners card shows each fielder's number at their position. **Fielders** sets the team in the field's positions.",
+        "Under the zone: the pitcher's last 10 pitches as strikes and balls, their last five where they landed with the time, and at the bottom the **game clock** (tap it to start it, set when the umpire started, or add and take away minutes) and the count.",
+        "Tap a pitch chip (or **Zone**) and the strike zone comes forward. After the pitch saves, the Game panel comes back.",
+        "Picked **Zone** yourself? It stays on the zone until you tap **Game**."
+      ],
+      "tips": ["The **Cards** tab spreads across the whole screen so the pitch cards fit; the count tab puts the batters back."],
+      "related": ["first-pitch", "call-vs-track", "pitch-cards"],
+      "codeNames": ["TrackerColumns", "TrackerViewToggle"],
+      "keywords": ["layout", "zone", "panel", "toggle"],
+      "verified": "2026-12-08" },
 
     { "id": "call-vs-track", "title": "Call Pitches vs Track Game", "icon": "arrow.left.arrow.right",
       "summary": "Two ways to use the same game screen.",
@@ -290,7 +308,7 @@
     { "id": "track-pitch", "title": "Track a pitch", "icon": "scope",
       "summary": "Track Game: where it went, what it was, what happened.",
       "steps": [
-        "Tap the zone where the pitch went. (Picking a chip first is optional.)",
+        "Tap a chip or **Zone** to bring the zone forward, then tap where the pitch went. (Picking a chip is optional.)",
         "A small panel asks for the pitch type and, if you saw it, the catcher's target. Tap **Done**, or **Skip** to save it as Unknown.",
         "The result sheet opens. Fill it in and **Save Result**.",
         "The chip clears after each pitch, ready for the next."
@@ -396,7 +414,7 @@
     { "id": "pitch-cards", "title": "Pitch cards and Replay", "icon": "rectangle.stack",
       "summary": "Every pitch as a card, with a replay.",
       "steps": [
-        "Tap the cards button beside the count to open this game's cards.",
+        "Tap **Pitches** at the top of the Game panel; tap it again to go back.",
         "Each card shows pitcher vs batter, the pitch, the count and the result.",
         "**Replay** plays that batter's at-bat on the pitch grid, then the play on the field.",
         "Tap a card to edit that pitch."
@@ -409,19 +427,20 @@
     { "id": "switch-side", "title": "Switch the pitching side", "icon": "arrow.triangle.2.circlepath",
       "summary": "Score both teams: change who's pitching each half inning.",
       "steps": [
-        "Tap **Our team pitching** / **Opponent pitching** on the pitching card.",
+        "The left column shows who's batting at the top and who's **PITCHING** (with their pitcher) below the batters.",
+        "At the end of a half inning, tap **⇄ 1/2 Inning** at the top of that column. The batting team pitches next.",
         "The board starts fresh for the team now batting.",
         "If that team was mid-inning, a card asks **Keep** (pick up where they were) or **Reset**."
       ],
       "related": ["changing-pitchers", "fix-count"],
-      "codeNames": ["HalfInningMemory", "HalfInningPromptCard"],
+      "codeNames": ["HalfInningMemory", "HalfInningPromptCard", "SwitchSidesButton"],
       "keywords": ["half inning", "side", "both teams"],
-      "verified": "2026-12-05" },
+      "verified": "2026-12-07" },
 
     { "id": "changing-pitchers", "title": "Change pitchers", "icon": "person.crop.circle.badge.plus",
       "summary": "Pick who's pitching for each side.",
       "steps": [
-        "Tap the pitcher's name on the pitching card.",
+        "Tap the pitcher under **PITCHING** in the left column.",
         "The picker shows that team's pitchers first. Use the **All Teams' Players** pill for a sub.",
         "Not listed? **New Pitcher on …** adds them to the team.",
         "Putting a player at **P** in the lineup also makes them that side's pitcher."
@@ -586,7 +605,7 @@
     { "id": "clip-a-play", "title": "Clip a play during a game", "icon": "video",
       "summary": "Film up to 60 seconds without leaving the game.",
       "steps": [
-        "Under the score on the game screen, tap **Clip**.",
+        "In the Game panel, under the score, tap **Clip**.",
         "Record. It stops on its own at 60 seconds.",
         "**Discard & Restart** throws away the take and starts again.",
         "The clip is saved to Moments with the game's info, and files itself into Moments → Games."
@@ -709,7 +728,7 @@
     { "id": "pitching-stats", "title": "Pitching stats", "icon": "chart.bar",
       "summary": "Pitch counts, strikes, results and hitting the spot.",
       "steps": [
-        "Open a pitcher from Home → **Players**, or use the stats buttons on the game screen's pitching card.",
+        "Open a pitcher from Home → **Players**, or tap **Stats** in the game screen's left column (**Pitcher | Game**).",
         "See pitches, strike %, results by pitch type, walks, strikeouts and hit batters.",
         "Calling pitches also shows how often the pitch hit the called spot."
       ],
@@ -835,14 +854,14 @@
       "summary": "Let fans follow a game play by play.",
       "steps": [
         "Open the team → **Team Members** → Followers and share the follower link. Approve who asks.",
-        "During a game, tap **Feed** under the score and turn it on.",
+        "During a game, open the **Key** menu (top right) → **Game Feed…** and turn it on.",
         "Pick who sees it and whether it's everything or just your players. Last names are off unless you turn them on."
       ],
       "tips": ["A feed shows results only - never pitch calls, codes or keys."],
       "related": ["following-a-team", "roles"],
-      "codeNames": ["GameFeedSheet", "TeamFollowersSection"],
+      "codeNames": ["GameFeedSheet", "TeamFollowersSection", "GameFeedMenu"],
       "keywords": ["feed", "follow", "fans", "grandparents"],
-      "verified": "2026-12-05" },
+      "verified": "2026-12-09" },
 
     { "id": "following-a-team", "title": "Follow a team's games", "icon": "eye",
       "summary": "Watch plays arrive as they happen.",
@@ -1093,26 +1112,28 @@
         { "icon": "qrcode.viewfinder", "label": "Join a Game", "detail": "Join a coach's live game as the assistant." },
         { "icon": "person.crop.circle", "label": "Account", "detail": "Account settings, Credits and this Guide." }
       ] },
-    { "id": "game-top", "title": "Game screen: top", "icon": "rectangle.topthird.inset.filled", "article": "call-vs-track",
+    { "id": "game-top", "title": "Game screen: left column and top", "icon": "rectangle.leadinghalf.inset.filled", "article": "game-screen",
       "items": [
-        { "icon": "arrow.triangle.2.circlepath", "label": "Our team / Opponent pitching", "detail": "Which side is pitching. Switching may ask Keep or Reset." },
-        { "icon": "person.crop.circle", "label": "Pitcher name", "detail": "Change the pitcher." },
-        { "icon": "chart.bar", "label": "Stats buttons", "detail": "This pitcher's numbers for the game." },
-        { "icon": "key", "label": "Key menu", "detail": "Mode, key, Call Sheet, Final Score, Game Summary, Invite Assistant, this Guide." },
-        { "icon": "circle.grid.2x2", "label": "Pitch chips", "detail": "The pitch type. Tap a picked chip again to clear it." }
+        { "icon": "key", "label": "Key menu (top right)", "detail": "Mode, key, Call Sheet, Final Score, Game Summary, Invite Assistant, this Guide." },
+        { "icon": "arrow.left.arrow.right", "label": "1/2 Inning", "detail": "End of a half inning: the batting team pitches next. May ask Keep or Reset." },
+        { "icon": "person.text.rectangle", "label": "Batter buttons", "detail": "Number with last name. Tap to make them the batter." },
+        { "icon": "person.crop.circle", "label": "PITCHING / pitcher", "detail": "Who's pitching. Tap the pitcher to change." },
+        { "icon": "chart.bar", "label": "Stats", "detail": "Pitcher | Game: this pitcher's numbers and the game summary." },
+        { "icon": "flame", "label": "Map", "detail": "Where this batter has been pitched." },
+        { "icon": "gearshape", "label": "Gear", "detail": "The lineup sheet." }
       ] },
-    { "id": "game-zone", "title": "Game screen: zone and board", "icon": "square.grid.3x3", "article": "first-pitch",
+    { "id": "game-zone", "title": "Game screen: right side", "icon": "square.grid.3x3", "article": "game-screen",
       "items": [
+        { "icon": "circle.grid.2x2", "label": "Pitch chips", "detail": "The pitch type. Brings the zone forward." },
+        { "icon": "rectangle.split.2x1", "label": "Game | Zone", "detail": "Game panel or strike zone in front." },
         { "icon": "square.grid.3x3", "label": "Strike zone", "detail": "Where the pitch went (or the spot you're calling)." },
         { "icon": "arrow.counterclockwise", "label": "Reset", "detail": "Start this pitch over." },
         { "icon": "arrow.uturn.backward", "label": "Undo", "detail": "Take back the last saved pitch." },
-        { "icon": "figure.baseball", "label": "Batter side", "detail": "Righty or lefty for this batter." },
         { "icon": "circle.grid.3x3", "label": "Count circles", "detail": "Tap to fix balls, strikes or outs." },
-        { "icon": "rectangle.stack", "label": "Cards", "detail": "Every pitch and runner play in this game." },
-        { "icon": "plusminus", "label": "Score", "detail": "Runs for each team." },
+        { "icon": "rectangle.stack", "label": "Pitches", "detail": "Every pitch and runner play - spreads across the screen. Tap again to go back." },
+        { "icon": "plusminus", "label": "Score", "detail": "Tap to change either team's runs." },
         { "icon": "video", "label": "Clip", "detail": "Film up to 60 seconds of the game." },
-        { "icon": "dot.radiowaves.left.and.right", "label": "Feed", "detail": "Send the game's plays to followers." },
-        { "icon": "gearshape", "label": "Gear", "detail": "The lineup sheet." }
+        { "icon": "dot.radiowaves.left.and.right", "label": "Feed", "detail": "Send the game's plays to followers." }
       ] },
     { "id": "result-sheet", "title": "Result sheet", "icon": "list.bullet.clipboard", "article": "result-sheet",
       "items": [

@@ -29,7 +29,7 @@ final class HalfInningUITests: XCTestCase {
     }
 
     private func setCount() {
-        let countBox = app.buttons["Edit Count, Inning, Runners and Score"]
+        let countBox = app.trackerViewToggle.buttons["Game"]
         XCTAssertTrue(countBox.waitForExistence(timeout: 15))
         countBox.tap()
         XCTAssertTrue(dot("O", 0).waitForExistence(timeout: 5))
@@ -39,23 +39,17 @@ final class HalfInningUITests: XCTestCase {
         waitForValue(dot("O", 0), "on")
     }
 
-    private func pitchingSide(_ label: String) -> XCUIElement {
-        let button = app.buttons[label].firstMatch
-        for _ in 0..<3 where !button.isHittable { app.swipeDown() }
-        return button
-    }
-
     func testComingBackMidHalfInningAsksKeepOrReset() {
         setCount()
 
         // The Hawks were batting (we were pitching). Their pitcher now.
-        pitchingSide("Opponent pitching").tap()
+        app.setPitchingSide("away")
         waitForValue(dot("B", 0), "off")
         waitForValue(dot("O", 0), "off")
         XCTAssertFalse(app.descendants(matching: .any)["halfInning.card"].exists, "our team never batted - no question")
 
         // Back to our pitcher: the Hawks bat again, mid-half-inning.
-        pitchingSide("Our team pitching").tap()
+        app.setPitchingSide("home")
         let card = app.descendants(matching: .any)["halfInning.card"]
         XCTAssertTrue(card.waitForExistence(timeout: 5), "asks Keep or Reset")
         XCTAssertTrue(app.staticTexts["halfInning.summary"].label.contains("bases empty · 1-0 · 1 out"))
@@ -64,8 +58,8 @@ final class HalfInningUITests: XCTestCase {
         waitForValue(dot("O", 0), "on")
 
         // Away and back again, and Reset this time.
-        pitchingSide("Opponent pitching").tap()
-        pitchingSide("Our team pitching").tap()
+        app.setPitchingSide("away")
+        app.setPitchingSide("home")
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         app.buttons["halfInning.reset"].tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: 5))

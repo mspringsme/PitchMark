@@ -61,6 +61,22 @@ final class TrackerUIState: ObservableObject {
     @Published var showCallSheet: Bool = false
     /// The Key menu's / assistant menu's Guide… (GuideViews.swift).
     @Published var showGuide: Bool = false
+    /// The strike zone in front of the Game panel (TrackerLayout.swift).
+    @Published var zoneInFront: Bool = false
+    /// The coach picked Zone on the toggle: a saved pitch doesn't bring the
+    /// Game panel back.
+    @Published var zonePinnedByUser: Bool = false
+    /// The score popover in the Game tab's top row.
+    @Published var showScoreEditor: Bool = false
+    /// The game feed sheet, opened from the Key menu (2026-12-09).
+    @Published var showGameFeed: Bool = false
+    /// The fielding team's positions, opened from the runners card.
+    @Published var showFielders: Bool = false
+    /// "{Opponent} pitching - No Key", the first time a game switches to
+    /// the opponent pitching (TrackerKeys.swift, 2026-12-09). The team name.
+    @Published var opponentKeyPrompt: String? = nil
+    /// Bumped on every batter change: the batter-side button flashes.
+    @Published var batterFlashCount: Int = 0
     @Published var showCodeAssignmentSheet: Bool = false
     @Published var pitcherName: String = ""
     @Published var lastObservedPendingCallId: String? = nil

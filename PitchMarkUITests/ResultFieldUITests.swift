@@ -42,7 +42,7 @@ final class ResultFieldUITests: XCTestCase {
     /// Optionally a runner on 1st, then a called pitch's result sheet.
     private func openSheet(runnerOnFirst: Bool) -> XCUIElement {
         if runnerOnFirst {
-            let countBox = app.buttons["Edit Count, Inning, Runners and Score"]
+            let countBox = app.trackerViewToggle.buttons["Game"]
             XCTAssertTrue(countBox.waitForExistence(timeout: 15))
             countBox.tap()
             tapWhenHittable(app.buttons["runners.bag.1"])

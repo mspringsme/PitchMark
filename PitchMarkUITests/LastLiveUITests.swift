@@ -66,7 +66,8 @@ final class LastLiveUITests: XCTestCase {
         let open = app.buttons["pastGame.open"]
         for _ in 0..<5 where !open.isHittable { app.swipeUp(velocity: .slow) }
         open.tap()
-        let gameTab = app.buttons["Game"]
+        // The tab, not the game screen's Game | Zone toggle (2026-12-08).
+        let gameTab = app.tabBars.buttons["Game"].exists ? app.tabBars.buttons["Game"] : app.buttons["Game"].firstMatch
         XCTAssertTrue(gameTab.waitForExistence(timeout: 5))
         XCTAssertTrue(gameTab.isSelected || app.buttons["Lineup and Batter Detail"].waitForExistence(timeout: 8),
                       "Open Game opens it")

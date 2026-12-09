@@ -26,6 +26,10 @@ struct TrackerSelectionMemory: Codable, Equatable {
     /// (TrackerKeyRules.KeyChoice). Optional - memories saved before have
     /// none.
     var keyChoices: [String: String]? = nil
+    /// The first opponent half-inning's answer (2026-12-09): "nokey" = the
+    /// opponent's pitchers all start on No Key without asking; "key" = ask
+    /// per pitcher as usual. Nil = not asked yet.
+    var opponentKey: String? = nil
 
     /// Pitchers the coach chose for a side in this game who aren't on its
     /// roster's pitcher list - a sub picked from All Teams' Players, or a

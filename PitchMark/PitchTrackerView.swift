@@ -2829,6 +2829,31 @@ struct PitchTrackerView: View {
             }
         }
         activeSide = newSide
+        askOpponentKeyIfFirst(newSide)
+    }
+
+    /// The first time a game switches to the opponent pitching, assume No
+    /// Key for them (2026-12-09, user): OK, or a small Use a key.
+    private func askOpponentKeyIfFirst(_ newSide: GameSide) {
+        guard !isDemoMode || Self.demoKeyMemory, isGame, isOwnerForActiveGame, let gid = selectedGameId else { return }
+        let answered = TrackerSelectionMemory.load(gameId: gid).opponentKey.flatMap(TrackerKeyRules.OpponentKey.init(rawValue:))
+        guard TrackerKeyRules.asksOpponentKey(
+            newSide: newSide, mode: currentTrackingMode,
+            joinedTeamGame: JoinedTracking.isJoinedTeamGame(currentGame, uid: authManager.user?.uid),
+            answered: answered) else { return }
+        ui.opponentKeyPrompt = sideLabel(for: .away)
+    }
+
+    private func answerOpponentKey(_ answer: TrackerKeyRules.OpponentKey) {
+        guard let gid = selectedGameId else { return }
+        TrackerSelectionMemory.update(gameId: gid) { $0.opponentKey = answer.rawValue }
+        switch answer {
+        case .noKey:
+            ui.noKey = true
+            rememberKeyChoice(.noKey)
+        case .useKey:
+            ui.showGridKeySheet = true
+        }
     }
 
     /// Puts a half-inning on the board through the normal writers (count,
@@ -4320,6 +4345,16 @@ struct PitchTrackerView: View {
                 return
             case .ask:
                 noKey = true
+                let opponentKey = TrackerSelectionMemory.load(gameId: gid).opponentKey
+                    .flatMap(TrackerKeyRules.OpponentKey.init(rawValue:))
+                // The opponent's pitchers: tracked on No Key after the
+                // first-half-inning OK, no pop-up (2026-12-09).
+                guard TrackerKeyRules.remindsNewPitcher(side: activeSide, opponentKey: opponentKey) else {
+                    if opponentKey == .noKey {
+                        TrackerSelectionMemory.update(gameId: gid) { $0.setKeyChoice(TrackerKeyRules.KeyChoice.noKey.stored, for: newPid) }
+                    }
+                    return
+                }
                 let own = pitcher.templateId.flatMap { tid in templates.first(where: { $0.id.uuidString == tid }) }
                 if TrackerKeyRules.showsKeyReminder(
                     mode: currentTrackingMode,
@@ -5142,6 +5177,8 @@ struct PitchTrackerView: View {
                                 )
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("heatmap.all")
+                        .accessibilityAddTraits(isAllSelected ? .isSelected : [])
 
                         ForEach(batterHeatmapPitchStats) { stat in
                             let isSelected = selectedAtBatHeatmapPitch == stat.pitch
@@ -5192,6 +5229,7 @@ struct PitchTrackerView: View {
 
                 StrikeZoneHeatmapView(
                     events: selectedBatterHeatmapFilteredEvents,
+                    batterSide: batterSide,
                     interactionHint: hasUsableSelectedPitchChip ? "Tap a location to begin a pitch event" : nil,
                     resultChipColor: isAllPitchesSelected ? nil : selectedHeatmapChipColor,
                     resultChipColorResolver: isAllPitchesSelected ? { pitch in
@@ -5224,9 +5262,7 @@ struct PitchTrackerView: View {
                 }
             }
             .onAppear {
-                if selectedAtBatHeatmapPitch.isEmpty {
-                    selectedAtBatHeatmapPitch = allHeatmapPitchesKey
-                }
+                selectedAtBatHeatmapPitch = allHeatmapPitchesKey
                 atBatHeatmapResultFilter = .all
             }
             // Folded "Select the pitch type for this location." into the
@@ -5295,6 +5331,9 @@ struct PitchTrackerView: View {
         }
 
         pendingHeatmapCall = (pitch: pitch, location: location, isStrike: isStrike)
+        // A pitch is coming: the zone comes forward, as a chip tap does
+        // (not pinned - the Game panel returns once it's saved).
+        ui.zoneInFront = true
         showAtBatHeatmapSheet = false
     }
 
@@ -5953,8 +5992,9 @@ struct PitchTrackerView: View {
             overlayContent
                 .padding(.top, 0)
                 .frame(maxWidth: .infinity)
-                // The progress tab is taller by the clip row under Score.
-                .frame(height: overlayTab == .progress ? 304 : 250, alignment: .top)
+                // Fills the Game panel down to the tab bar (2026-12-08); the
+                // contents are unchanged for now (user).
+                .frame(maxHeight: .infinity, alignment: .top)
                 .overlay(alignment: .top) {
                     if overlayTab == .cards {
                         cardsFilterButton
@@ -5963,8 +6003,7 @@ struct PitchTrackerView: View {
                 }
         }
         .transition(.opacity)
-        .frame(maxWidth: .infinity, alignment: .top)
-        .background(.regularMaterial)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .appSheet(isPresented: $ui.showCardsFullScreenSheet, onDismiss: {
             cardsEditTargetEventID = nil
         }) {
@@ -6009,46 +6048,41 @@ struct PitchTrackerView: View {
     /// PreferenceKey reading the pill's frame — too fragile, it silently
     /// failed to appear. Nesting it directly under the pill in ordinary
     /// SwiftUI layout instead can't fail to render.
+    /// The Game tab's top row (2026-12-08): the score (tap to change it)
+    /// and Pitches, centered. The count box is gone - the count's own
+    /// buttons are right below. "Saved · Undo · Edit" moved to the Game |
+    /// Zone toggle, which is always in view.
     private var gameOverlayHeaderRow: some View {
-        HStack(alignment: .top, spacing: 8) {
-            countDisplaySegment
-            cardsSegmentButton
-            scoreSegment(label: sideLabel(for: .home, maxLength: 7), value: usBinding.wrappedValue, identifier: "score.home")
-            scoreSegment(label: sideLabel(for: .away, maxLength: 7), value: themBinding.wrappedValue, identifier: "score.away")
-        }
-        .foregroundStyle(.black)
-        // "Saved · Undo · Edit" right over this bar after a play.
-        .overlay { SavedPitchToastBar(ui: ui, onUndo: { undoLastPitch() }) }
+        headerCardsAndScores
+            .frame(maxWidth: .infinity)
+            .foregroundStyle(.black)
     }
 
-    private var countDisplaySegment: some View {
-        let isActive = overlayTab == .progress
-        return Button {
-            overlayTab = .progress
-        } label: {
-            HStack(spacing: 10) {
-                // Swapped (not just a different color) when tracking Away,
-                // so the active side reads at a glance from the same two
-                // colors instead of introducing a third.
-                staticCountDots(prefix: "B", count: balls, maxCount: 3, filledColor: activeSide == .away ? .green : .red, shape: .circle)
-                staticCountDots(prefix: "S", count: strikes, maxCount: 2, filledColor: activeSide == .away ? .red : .green, shape: .circle)
-                staticCountDots(prefix: "O", count: outs, maxCount: 3, filledColor: .primary, shape: .square)
-                    .scaleEffect(showOutsFlash ? 1.08 : 1.0)
-                    .shadow(color: showOutsFlash ? Color.red.opacity(0.35) : .clear, radius: showOutsFlash ? 8 : 0, x: 0, y: 0)
-                    .animation(.easeInOut(duration: 0.18), value: showOutsFlash)
+    private var headerCardsAndScores: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Button {
+                ui.showScoreEditor = true
+            } label: {
+                HStack(spacing: 8) {
+                    scoreSegment(label: sideLabel(for: .home, maxLength: 7), value: usBinding.wrappedValue, identifier: "score.home")
+                    scoreSegment(label: sideLabel(for: .away, maxLength: 7), value: themBinding.wrappedValue, identifier: "score.away")
+                }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity)
-            .background(Color(.systemGray5))
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(isActive ? Color.accentColor : Color.clear, lineWidth: 2)
-            )
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("score.edit")
+            .popover(isPresented: $ui.showScoreEditor) {
+                ScoreEditorPopover(
+                    homeLabel: sideLabel(for: .home, maxLength: 6).uppercased(),
+                    awayLabel: sideLabel(for: .away, maxLength: 6).uppercased(),
+                    us: usBinding,
+                    them: themBinding,
+                    onChange: { markLocalProgressChange() }
+                )
+                .presentationCompactAdaptation(.popover)
+                .fixedAppDynamicType()
+            }
+            cardsSegmentButton
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Edit Count, Inning, Runners and Score")
     }
 
     private func staticCountDots(
@@ -6078,12 +6112,13 @@ struct PitchTrackerView: View {
         // Icon rather than the word "Cards": this row also carries both
         // teams' score pills, and since those became real team names instead
         // of "Us"/"Them" the row had no width to spare.
+        // A toggle (2026-12-08): the pitch cards, and back again.
         return Button {
-            overlayTab = .cards
+            overlayTab = isActive ? .progress : .cards
         } label: {
-            Image(systemName: "baseball")
+            Label("Pitches", systemImage: "baseball")
                 .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 8)
                 .background(Color(.systemGray5))
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -6093,7 +6128,8 @@ struct PitchTrackerView: View {
                 )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Cards")
+        .accessibilityIdentifier("Cards")
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     /// Floats above the cards scroll (see `cardsAndOverlay`) rather than
@@ -6389,6 +6425,8 @@ struct PitchTrackerView: View {
             onSetRunner: { runner, base in setRunnerManually(runner, on: base) },
             onRunnerEvent: { kind, base, substitute in recordRunnerEvent(kind, from: base, substitute: substitute) },
             onClearBases: { clearBasesManually() },
+            defense: currentDefense,
+            onFielders: isGame ? { ui.showFielders = true } : nil,
             showOutsFlash: showOutsFlash,
             onOutsTapIndex: { idx in
                 pendingOutsResetWorkItem?.cancel()
@@ -6426,7 +6464,7 @@ struct PitchTrackerView: View {
         isCompactHeight ? 320 : 390
     }
 
-    private var sidebarColumnWidth: CGFloat { 60 }
+    private var sidebarColumnWidth: CGFloat { TrackerLayout.leftColumnWidth }
 
     
     private var participantHeaderOverlay: some View {
@@ -6479,14 +6517,7 @@ struct PitchTrackerView: View {
 
 
     private var contentSection: some View {
-        VStack(spacing: 0) {
-            mainStrikeZoneSection
-                .padding(.bottom, 16)
-
-            Spacer(minLength: 0)
-
-            cardsAndOverlay
-        }
+        mainStrikeZoneSection
     }
     
     /// True while the content section is blurred *and* non-interactive for
@@ -6808,6 +6839,16 @@ struct PitchTrackerView: View {
             Section("Mode") {
                 trackingModePicker
             }
+            if GameFeedMenu.isOffered(gameClipContext) {
+                Section {
+                    Button {
+                        ui.showGameFeed = true
+                    } label: {
+                        Label(GameFeedMenu.title, systemImage: "dot.radiowaves.left.and.right")
+                    }
+                    .accessibilityIdentifier("gameFeed.button")
+                }
+            }
             // Leaving the room. The "Game in progress" banner that carried
             // this only shows on one join path; the menu is always here.
             Section {
@@ -6884,6 +6925,16 @@ struct PitchTrackerView: View {
                 ui.showCallSheet = true
             } label: {
                 Label("Open Call Sheet", systemImage: "rectangle.grid.3x2")
+            }
+
+            // The game feed (was a button on the clip row, 2026-12-09).
+            if GameFeedMenu.isOffered(gameClipContext) {
+                Button {
+                    ui.showGameFeed = true
+                } label: {
+                    Label(GameFeedMenu.title, systemImage: "dot.radiowaves.left.and.right")
+                }
+                .accessibilityIdentifier("gameFeed.button")
             }
 
             // The final score (GameRecord.swift): Home's sheet, which also
@@ -7256,11 +7307,15 @@ struct PitchTrackerView: View {
         if let session = practiceSession {
             return practiceLayout(session)
         }
+        // Nothing scrolls the whole screen any more (2026-12-08): the layout
+        // fits between the safe areas and ends above the tab bar.
         return AnyView(
-            ScrollView(.vertical, showsIndicators: false) {
-                mainStack
-                    .padding(.bottom, 12)
-            }
+            mainStack
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // A keyboard (a sheet's number pad, say) mustn't squeeze the
+                // fixed layout: it rebuilt the runner panel under the open
+                // Pinch Runner sheet, and Add did nothing.
+                .ignoresSafeArea(.keyboard, edges: .bottom)
         )
     }
 
@@ -7344,26 +7399,72 @@ struct PitchTrackerView: View {
         ui.practicePitchCount = 0
     }
 
+    /// The game screen (2026-12-08 redesign, TrackerLayout.swift): top row
+    /// (matchup + Key menu), the at-bat column on the left down to the tab
+    /// bar, and on the right the chips, Game | Zone, and the Game panel over
+    /// the zone.
     private var mainStrikeZoneSection: some View {
         let deviceWidth = effectiveScreenSize.width
-        let SZwidth: CGFloat = isGame ? (deviceWidth * 0.78) : (deviceWidth * 0.85)
-        // Screen width less the section's 12pt margins: the Call Pitches /
-        // Track Game switch moved into the Key menu (2026-11-02), so the
-        // pitcher row no longer shares its line with a sidebar.
-        let chipStripWidth: CGFloat = deviceWidth - 24
+        let rightWidth = TrackerLayout.rightColumnWidth(screenWidth: deviceWidth, hasLeftColumn: isGame)
 
-        return VStack(spacing: 8) {
-            // Always shown: the Key button lives here even before a game
-            // has a key or any pitches.
-            pitchSelectionStrip(width: chipStripWidth)
-
-            HStack(alignment: .top, spacing: 8) {
-                atBatSidebar
-
-                strikeZoneArea(width: SZwidth)
+        return VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                TrackerMatchupTitle(title: zoneMatchupTitle)
+                // Always shown: the Key button lives here even before a game
+                // has a key or any pitches.
+                if isGame && !isOwnerForActiveGame {
+                    if activeLiveId != nil {
+                        partnerModeMenu
+                    }
+                } else {
+                    topBarMenu
+                }
             }
+
+            TrackerColumns(
+                ui: ui,
+                clipReview: ClipMarkReviewCenter.shared,
+                topLeft: isGame && isOwnerForActiveGame ? AnyView(
+                    SwitchSidesButton(isBusy: isOwnerCallInProgress) {
+                        guard !isOwnerCallInProgress else { return }
+                        // The same paths the team chips used: a side with
+                        // no team yet still asks for one.
+                        if activeSide == .home { handleSelectAwaySide() } else { handleSelectHomeSide() }
+                    }
+                ) : nil,
+                left: isGame ? atBatSidebar : nil,
+                rightWidth: rightWidth,
+                chips: AnyView(pitchSelectionStrip(width: rightWidth)),
+                zone: strikeZoneArea(width: rightWidth),
+                panel: AnyView(cardsAndOverlay),
+                panelFullWidth: overlayTab == .cards,
+                screenWidth: deviceWidth,
+                toast: AnyView(SavedPitchToastBar(ui: ui, onUndo: { undoLastPitch() })),
+                recent: makeRecentPitchesStrip(),
+                bottomBar: makeZoneBottomBar()
+            )
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, TrackerLayout.sideMargin)
+        .padding(.bottom, 4)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// The pitcher's recent pitches under the zone (ZoneFooter.swift).
+    private func makeRecentPitchesStrip() -> AnyView? {
+        guard isGame else { return nil }
+        return AnyView(RecentPitchesStrip(
+            pitches: RecentPitches.forPitcher(gamePitchEvents, pitcherId: selectedPitcherId)))
+    }
+
+    private func makeZoneCountLine() -> AnyView {
+        guard isGame else { return AnyView(EmptyView()) }
+        return AnyView(ZoneCountLine(balls: balls, strikes: strikes, outs: outs).padding(.bottom, 10))
+    }
+
+    /// The game clock at the bottom of the zone column.
+    private func makeZoneBottomBar() -> AnyView? {
+        guard isGame, let gid = selectedGameId else { return nil }
+        return AnyView(ZoneBottomBar(gameId: gid))
     }
 
     private var activeGameForBatterSetup: Game? {
@@ -8216,26 +8317,6 @@ struct PitchTrackerView: View {
         .pickerStyle(.inline)
     }
 
-    /// Owner-only switch for which side's pitcher is active - a parallel,
-    /// independent axis from Coach/Scout (tracking rigor). A participant
-    /// always mirrors whatever side the owner is on, same as they already
-    /// mirror the owner's selected pitcher, so this never shows for them.
-    /// Labeled Us/Them (matching the existing scoreboard vocabulary) - the
-    /// underlying GameSide cases stay .home/.away internally.
-    private var usThemControl: some View {
-        HStack(spacing: 10) {
-            usThemButton(side: .away) {
-                guard !isOwnerCallInProgress else { return }
-                handleSelectAwaySide()
-            }
-            usThemButton(side: .home) {
-                guard !isOwnerCallInProgress else { return }
-                handleSelectHomeSide()
-            }
-        }
-        .opacity(isOwnerCallInProgress ? 0.45 : 1.0)
-    }
-
     /// The two sides are labelled with the actual team names now, falling
     /// back to "Us"/"Them" only when a side has no team linked yet (a game
     /// created before the new-game card asked for both sides, or one the
@@ -8280,42 +8361,6 @@ struct PitchTrackerView: View {
             return String(initials.prefix(maxLength))
         }
         return String(name.prefix(maxLength))
-    }
-
-    /// The selected side wears a bold "Pitching" label centered above it,
-    /// inside a faint rounded rectangle; the other side reserves the same
-    /// space so the chips don't jump when the side changes.
-    private func usThemButton(side: GameSide, action: @escaping () -> Void) -> some View {
-        let isSelected = activeSide == side
-        return Button(action: action) {
-            VStack(spacing: 3) {
-                Text("Pitching")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.primary)
-                    .opacity(isSelected ? 1 : 0)
-                Text(sideLabel(for: side))
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .foregroundStyle(isSelected ? Color.white : Color.primary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Capsule().fill(isSelected ? Color.pitchMarkActiveGray : Color(.systemGray6)))
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.primary.opacity(isSelected ? 0.05 : 0))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Color.primary.opacity(isSelected ? 0.12 : 0), lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(side == .home ? "Our team pitching" : "Opponent pitching")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func sidebarInviteButton(isConnected: Bool, action: @escaping () -> Void) -> some View {
@@ -8393,10 +8438,7 @@ struct PitchTrackerView: View {
         return PitchEntryFlow.chipOptions(activePitchChipOptions, mode: currentTrackingMode)
     }
 
-    /// Two cards (2026-11-03): who's pitching (the Pitching side chips,
-    /// the pitcher, the game's stats) and what's thrown (the Key and the
-    /// pitch chips). Same height, so the row reads as one band. The
-    /// pitching card hugs its contents; the Key card gets the rest.
+    /// The pitch chips card, the width of the right column.
     private func pitchSelectionStrip(width: CGFloat) -> some View {
         let chipOptions = displayedPitchChipOptions
         let rows = [
@@ -8404,50 +8446,22 @@ struct PitchTrackerView: View {
             GridItem(.flexible(minimum: 20), spacing: 6)
         ]
 
-        return HStack(alignment: .top, spacing: 8) {
-            VStack(spacing: 6) {
-                if isGame && isOwnerForActiveGame {
-                    usThemControl
-                }
-                HStack(spacing: 8) {
-                    pitcherPickerButton
-                        .frame(width: 74)
-                    if isGame {
-                        makeZoneGameStatsButtons()
+        // Chips only (2026-12-08): who's pitching moved into the at-bat
+        // column and the Key menu into the top row.
+        return VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHGrid(rows: rows, spacing: 8) {
+                    ForEach(chipOptions, id: \.self) { pitch in
+                        pitchChip(pitch)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                 }
-                .frame(maxHeight: .infinity)
+                .frame(height: 64)
             }
-            .padding(8)
-            .fixedSize(horizontal: true, vertical: false)
-            .frame(maxHeight: .infinity)
-            .modifier(TrackerTopCardStyle())
-
-            VStack(spacing: 8) {
-                if isGame && !isOwnerForActiveGame {
-                    if activeLiveId != nil {
-                        partnerModeMenu
-                    }
-                } else {
-                    topBarMenu
-                }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHGrid(rows: rows, spacing: 8) {
-                        ForEach(chipOptions, id: \.self) { pitch in
-                            pitchChip(pitch)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                    }
-                    .frame(height: 64)
-                }
-                .frame(maxHeight: .infinity)
-            }
-            .padding(8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .modifier(TrackerTopCardStyle())
         }
+        .padding(8)
         .frame(width: width)
-        .fixedSize(horizontal: false, vertical: true)
+        .modifier(TrackerTopCardStyle())
     }
 
     @ViewBuilder
@@ -8459,6 +8473,9 @@ struct PitchTrackerView: View {
         let chipColor = isNoneChip ? Color.black : colorForPitch(pitch)
 
         Button {
+            // A chip means a pitch is coming: the zone comes forward
+            // (TrackerLayout.swift).
+            ui.zoneInFront = true
             if showCatcherEstimatePrompt {
                 // Estimate open: the chip is the estimated pitch; tapping
                 // it again takes it back.
@@ -8568,6 +8585,7 @@ struct PitchTrackerView: View {
                         ScrollView(.vertical, showsIndicators: false) {
                             AnyView(
                                 VStack(spacing: 6) {
+                            let batterNames = lineupBatterNamesById
                             ForEach(battingJerseyCells) { cell in
                                 JerseyRow(
                                     cell: cell,
@@ -8584,7 +8602,8 @@ struct PitchTrackerView: View {
                                     onSelectedBatterChanged: { _ in
                                         ballsBinding.wrappedValue = 0
                                         strikesBinding.wrappedValue = 0
-                                    }
+                                    },
+                                    lastName: batterNames[cell.id].flatMap(TrackerLayout.batterLastName)
                                 )
                                 .environmentObject(authManager)
                             }
@@ -8887,11 +8906,23 @@ struct PitchTrackerView: View {
                         }
                     )
 
+                    // Who's pitching, with their pitcher (2026-12-08: moved
+                    // here from the top card).
+                    VStack(spacing: 6) {
+                        ColumnPitchingHeader(team: sideLabel(for: activeSide),
+                                             side: activeSide == .home ? "home" : "away")
+                        pitcherPickerButton
+                            .frame(width: 74)
+                        makeZoneGameStatsButtons()
+                    }
+                    .padding(.vertical, 6)
+
                     atBatMapAndPinControls
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 6)
+                        .padding(.top, 2)
                 }
-            .frame(width: sidebarColumnWidth, height: strikeZoneHeight)
+            .frame(width: sidebarColumnWidth)
+            .frame(maxHeight: .infinity)
             .background(.ultraThinMaterial)
             .cornerRadius(10)
             .overlay(
@@ -8917,7 +8948,8 @@ struct PitchTrackerView: View {
 
         return VStack(spacing: 1) {
             Button {
-                selectedAtBatHeatmapPitch = batterHeatmapPitchStats.first?.pitch ?? ""
+                // Opens on All pitches (2026-12-08, user).
+                selectedAtBatHeatmapPitch = allHeatmapPitchesKey
                 showAtBatHeatmapSheet = true
             } label: {
                 VStack(spacing: 2) {
@@ -9001,8 +9033,7 @@ struct PitchTrackerView: View {
     private func makeZoneGameStatsButtons() -> ZoneGameStatsButtons {
         ZoneGameStatsButtons(
             isGame: isGame,
-            showStats: $ui.showGameStatsSheet,
-            showSummary: $ui.showGameSummarySheet
+            showStats: $ui.showGameStatsSheet
         )
     }
 
@@ -9030,6 +9061,7 @@ struct PitchTrackerView: View {
             SZwidth: SZwidth,
             verticalOffset: verticalOffset,
             batterSide: batterSide,
+            flashCount: ui.batterFlashCount,
             showsScoutInPlayIndicator: false,
             onSelect: { side in
                 withAnimation { batterSide = side }
@@ -9273,10 +9305,7 @@ struct PitchTrackerView: View {
         }
         // Centered now that the game stats buttons moved up beside the
         // pitcher (2026-11-02).
-        decoratedCard = AnyView(decoratedCard.overlay(
-            ZoneOpponentLabel(title: zoneMatchupTitle),
-            alignment: .bottom
-        ))
+        // The matchup moved to the top row (2026-12-08).
         decoratedCard = AnyView(decoratedCard.overlay(
             makeZoneResetButton(),
             alignment: .bottomLeading
@@ -9284,6 +9313,11 @@ struct PitchTrackerView: View {
         decoratedCard = AnyView(decoratedCard.overlay(
             makeZoneUndoButton(),
             alignment: .bottomTrailing
+        ))
+        // The count, under the lowest ball spots (2026-12-09).
+        decoratedCard = AnyView(decoratedCard.overlay(
+            makeZoneCountLine(),
+            alignment: .bottom
         ))
         let batterOverlay = AnyView(makeBatterSideOverlay(SZwidth: SZwidth, verticalOffset: 90))
 
@@ -9571,6 +9605,9 @@ struct PitchTrackerView: View {
     }
 
     private func persistPitchEvent(_ event: PitchEvent, shouldFinalizeComposer: Bool = true) {
+        // Between pitches the Game panel is the main view: back in front,
+        // unless the coach picked Zone themselves (TrackerLayout.swift).
+        if !ui.zonePinnedByUser { ui.zoneInFront = false }
         // Practice pitches are saved only by savePracticePitch, into the
         // session (PracticeStore) - never a game or users/{uid}/pitchEvents.
         guard practiceSession == nil else { return }
@@ -12650,6 +12687,8 @@ struct PitchTrackerView: View {
             }
             .onChange(of: selectedBatterId) { _, newId in
                 selectedHitterId = newId.flatMap { hitterIdByJerseyCellId[$0] }
+                // A new batter: the batter-side button flashes (2026-12-09).
+                if newId != nil { ui.batterFlashCount += 1 }
                 // A partner follows the owner's batter through the room;
                 // only the device driving the game remembers it.
                 if let gid = selectedGameId, isOwnerForActiveGame || activeLiveId == nil {
@@ -12730,6 +12769,7 @@ struct PitchTrackerView: View {
                 .fixedAppDynamicType()
             }
             .modifier(KeyReminderPresenter(ui: ui))
+            .modifier(OpponentKeyPromptPresenter(ui: ui, onAnswer: { answerOpponentKey($0) }))
             .modifier(SavedPitchToastPresenter(ui: ui, onPutBack: { persistPitchEvent($0) }))
             .onChange(of: ui.noKeyChosenCount) { _, _ in
                 rememberKeyChoice(.noKey)
@@ -12785,19 +12825,18 @@ struct PitchTrackerView: View {
             .eraseToAnyView()
 
         let v9 = v8b
-            .appSheet(isPresented: $ui.showGameStatsSheet) {
-                gameStatsSheetView
+            // One Stats button, one sheet: Pitcher | Game (2026-12-08; the
+            // separate Stats and Summary buttons read as redundant).
+            .appSheet(isPresented: $ui.showGameStatsSheet, chrome: .handle) {
+                GameStatsAndSummarySheet(pitcher: AnyView(gameStatsSheetView),
+                                         game: AnyView(gameSummarySheetView))
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
                     .fixedAppDynamicType()
             }
             .eraseToAnyView()
 
         let v9b = v9
-            .appSheet(isPresented: $ui.showGameSummarySheet, chrome: .handle) {
-                gameSummarySheetView
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-                    .fixedAppDynamicType()
-            }
             .appSheet(item: $savedPlayReviewDraft, chrome: .none) { draft in
                 SavedPlayReviewSheetView(
                     title: draft.title,
@@ -13228,6 +13267,18 @@ struct PitchTrackerView: View {
                 ))
                 // The Guide, over the game (GuideViews.swift).
                 .modifier(GuidePresenter(isPresented: $ui.showGuide))
+                .modifier(GameFeedPresenter(isPresented: $ui.showGameFeed, clip: gameClipContext))
+                // The fielding team's positions, from the runners card.
+                .modifier(FieldersPresenter(
+                    isPresented: $ui.showFielders,
+                    title: lineupGroupsForDetail.first(where: { $0.id == "fielding" })?.title ?? "Fielders",
+                    cells: lineupGroupsForDetail.first(where: { $0.id == "fielding" })?.cells ?? [],
+                    positions: LineupFieldPositions.decode(activeGameForBatterSetup?.fieldPositionByBatterId),
+                    nameById: lineupBatterNamesById,
+                    onChange: (isGame && (isOwnerForActiveGame || activeLiveId != nil))
+                        ? { positions in saveFieldPositions(positions) }
+                        : nil
+                ))
                 // Keeps this scorer's game feed in step with the pitches
                 // (GameFeedViews.swift).
                 .modifier(GameFeedWriterHook(clip: gameClipContext, state: { gameFeedState },
@@ -13361,6 +13412,17 @@ private func countDotSystemImageName(filled: Bool, shape: CountDotShape) -> Stri
 /// space and center content — every row here was slimmed down (shorter
 /// labels, fewer steppers per row) specifically so it fits without scrolling
 /// on the narrowest supported phone (iPhone 17).
+/// One rounded box in the Game tab (2026-12-08).
+private struct GamePanelSection: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.systemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .shadow(color: .black.opacity(0.1), radius: 3, x: 0, y: 2)
+    }
+}
+
 private struct StatsPanelCard<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
@@ -13393,6 +13455,27 @@ private enum StatLabelPosition {
 /// Label + minus/number/plus row used by Score (US/THEM) and Hits/Walks.
 /// `labelPosition` lets THEM mirror US — label after the controls instead
 /// of before — so the two flank a centered "Score" like a scoreboard.
+/// The score's − / + (2026-12-08): opened by tapping the score in the Game
+/// tab's top row, in place of the Score section that used to sit below.
+private struct ScoreEditorPopover: View {
+    let homeLabel: String
+    let awayLabel: String
+    @Binding var us: Int
+    @Binding var them: Int
+    let onChange: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Score")
+                .font(.headline)
+            StatStepper(label: homeLabel, value: $us, onChange: onChange)
+            StatStepper(label: awayLabel, value: $them, onChange: onChange)
+        }
+        .padding(16)
+        .accessibilityIdentifier("score.editor")
+    }
+}
+
 private struct StatStepper: View {
     let label: String
     @Binding var value: Int
@@ -13514,6 +13597,13 @@ private struct BasesEditorRow: View {
     let onSetRunner: (BaseRunner?, Int) -> Void
     let onRunnerEvent: (RunnerEventKind, Int, BaseRunner?) -> Void
     let onClearBases: () -> Void
+    /// The fielding team's positions, drawn as numbers on the field.
+    var defense: [DefenseSlot] = []
+    /// Opens the fielding team's positions sheet.
+    var onFielders: (() -> Void)? = nil
+    /// A runner was picked: the panel scrolls their actions into view.
+    var onActionsShown: (() -> Void)? = nil
+    static let actionsScrollId = "runners.actionsPanel"
 
     @State private var selectedBase: Int? = nil
 
@@ -13526,33 +13616,114 @@ private struct BasesEditorRow: View {
     }
     @State private var pickerRequest: PickerRequest? = nil
 
+    private var runnersLabel: some View {
+        Text("Runners")
+            .font(.headline.weight(.bold))
+            .foregroundStyle(.black)
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    /// A small field (2026-12-09, user): the bases, and each fielder's
+    /// number where they play - outfielders pulled in close to save room.
+    /// Bases stay far enough apart that their 44 pt tap squares never
+    /// overlap (at 30 pt apart a tap on 2nd's middle reached 3rd); the
+    /// numbers take no taps.
+    private var diamond: some View {
+        let size = RunnersFieldLayout.size
+        let p = RunnersFieldLayout.bases
+        return ZStack(alignment: .topLeading) {
+            Path { path in
+                path.move(to: p[0]); path.addLine(to: p[1]); path.addLine(to: p[2])
+                path.addLine(to: p[3]); path.closeSubpath()
+            }
+            .stroke(Color.black.opacity(0.18), lineWidth: 1.5)
+            .allowsHitTesting(false)
+            Image(systemName: "pentagon.fill")
+                .font(.system(size: 13))
+                .rotationEffect(.degrees(180))
+                .foregroundStyle(Color(.systemGray3))
+                .position(p[0])
+                .allowsHitTesting(false)
+            // Faint position names where nobody's placed, so the field
+            // reads as a field before any positions are set.
+            ForEach(RunnersFieldLayout.order, id: \.self) { position in
+                if let point = RunnersFieldLayout.fielders[position],
+                   !defense.contains(where: { $0.position == position }) {
+                    Text(position)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color(.systemGray2))
+                        .position(point)
+                        .allowsHitTesting(false)
+                }
+            }
+            ForEach(defense, id: \.position) { slot in
+                if let point = RunnersFieldLayout.fielders[slot.position] {
+                    Text(slot.label)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 28, minHeight: 18)
+                        .background(Capsule().fill(Color(red: 0.2, green: 0.45, blue: 0.25)))
+                        .position(point)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("runners.fielder.\(slot.position)")
+                }
+            }
+            bagButton(Base.first).position(p[1])
+            bagButton(Base.second).position(p[2])
+            bagButton(Base.third).position(p[3])
+        }
+        .frame(width: size.width, height: size.height)
+    }
+
+    private var fieldersButton: some View {
+        Button {
+            onFielders?()
+        } label: {
+            Text("Fielders")
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .font(.subheadline.weight(.semibold))
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("runners.fielders")
+    }
+
+    private var clearButton: some View {
+        Button("Clear") {
+            selectedBase = nil
+            onClearBases()
+        }
+        .font(.subheadline.weight(.semibold))
+        .buttonStyle(.bordered)
+        .disabled(bases.isEmpty)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Text("Runners")
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(.black)
-                    .lineLimit(1)
-                    .fixedSize()
-                ZStack {
-                    bagButton(Base.second).offset(y: -18)
-                    bagButton(Base.third).offset(x: -30, y: 6)
-                    bagButton(Base.first).offset(x: 30, y: 6)
-                }
-                .frame(width: 104, height: 64)
+            // Label + Fielders + Clear, then the field (2026-12-09).
+            HStack(spacing: 6) {
+                runnersLabel
                 Spacer(minLength: 0)
-                Button("Clear") {
-                    selectedBase = nil
-                    onClearBases()
-                }
-                .font(.subheadline.weight(.semibold))
-                .buttonStyle(.bordered)
-                .disabled(bases.isEmpty)
+                if onFielders != nil { fieldersButton }
+                clearButton
             }
+            diamond
+                .frame(maxWidth: .infinity)
 
             if let base = selectedBase, let runner = bases[base] {
                 actionPanel(base: base, runner: runner)
+                    .id(Self.actionsScrollId)
             }
+        }
+        .onChange(of: selectedBase) { _, newValue in
+            // The field is taller now (2026-12-09): the actions open under
+            // it, often below the panel's fold.
+            guard newValue != nil else { return }
+            DispatchQueue.main.async { onActionsShown?() }
         }
         .onChange(of: bases) { _, newValue in
             if let base = selectedBase, newValue[base] == nil { selectedBase = nil }
@@ -13651,19 +13822,19 @@ private struct BasesEditorRow: View {
                 Rectangle()
                     .fill(runner != nil ? Color.pitchMarkActiveGray : Color(.systemGray5))
                     .overlay(Rectangle().stroke(isSelected ? Color.black : Color.black.opacity(0.4), lineWidth: isSelected ? 2.5 : 1))
-                    .frame(width: 22, height: 22)
+                    .frame(width: 28, height: 28)
                     .rotationEffect(.degrees(45))
                     .scaleEffect(isSelected ? 1.15 : 1)
                 if let runner {
                     Text(runner.label)
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
-                        .frame(width: 26)
+                        .frame(width: 34)
                 }
             }
-            .frame(width: 40, height: 40)
+            .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -13743,6 +13914,10 @@ private struct ProgressGameView: View {
     let onSetRunner: (BaseRunner?, Int) -> Void
     let onRunnerEvent: (RunnerEventKind, Int, BaseRunner?) -> Void
     let onClearBases: () -> Void
+    /// Who's at each position on the fielding team, drawn on the runners card.
+    let defense: [DefenseSlot]
+    /// Opens the fielding team's positions. nil = no game.
+    let onFielders: (() -> Void)?
     let showOutsFlash: Bool
     let onOutsTapIndex: (Int) -> Void
     @Binding var inning: Int
@@ -13756,98 +13931,77 @@ private struct ProgressGameView: View {
     @State private var ballToggles: [Bool] = [false, false, false]
     @State private var strikeToggles: [Bool] = [false, false]
 
+    private var inningLabel: some View {
+        Text("Inn.")
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(.black)
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    @ViewBuilder
+    private func inningCircles(_ numbers: [Int], withAdd: Bool) -> some View {
+        ForEach(numbers, id: \.self) { number in
+            InningCircle(number: number, isFilled: inning >= number) {
+                let generator = UIImpactFeedbackGenerator(style: .light)
+                generator.impactOccurred()
+                inning = number
+            }
+        }
+        if withAdd {
+            InningAddCircle {
+                let generator = UIImpactFeedbackGenerator(style: .light)
+                generator.impactOccurred()
+                inning = max(inning, 7) + 1
+            }
+        }
+    }
+
+    private var ballsEditor: some View {
+        largeCountEditor(prefix: "B", count: balls, maxCount: 3, filledColor: .red, shape: .circle) { idx in
+            let value = idx + 1
+            balls = (balls == value) ? max(0, value - 1) : value
+            onProgressChange()
+        }
+    }
+
+    private var strikesEditor: some View {
+        largeCountEditor(prefix: "S", count: strikes, maxCount: 2, filledColor: .green, shape: .circle) { idx in
+            let value = idx + 1
+            strikes = (strikes == value) ? max(0, value - 1) : value
+            onProgressChange()
+        }
+    }
+
+    private var outsEditor: some View {
+        largeCountEditor(prefix: "O", count: outs, maxCount: 3, filledColor: .primary, shape: .square, onTapIndex: onOutsTapIndex)
+            .scaleEffect(showOutsFlash ? 1.08 : 1.0)
+            .shadow(color: showOutsFlash ? Color.red.opacity(0.35) : .clear, radius: showOutsFlash ? 8 : 0, x: 0, y: 0)
+            .animation(.easeInOut(duration: 0.18), value: showOutsFlash)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(spacing: 6) {
-                StatsPanelCard {
-                    Spacer(minLength: 0)
-                    Text("Inn.")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.black)
-                        .lineLimit(1)
-                        .fixedSize()
-                    ForEach(inningWindow, id: \.self) { number in
-                        InningCircle(number: number, isFilled: inning >= number) {
-                            let generator = UIImpactFeedbackGenerator(style: .light)
-                            generator.impactOccurred()
-                            inning = number
+        // Clips sit at the bottom of the panel (2026-12-09, user); the rest
+        // scrolls above them only if it doesn't fit.
+        VStack(spacing: 10) {
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    sections {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            proxy.scrollTo(BasesEditorRow.actionsScrollId, anchor: .bottom)
                         }
                     }
-                    InningAddCircle {
-                        let generator = UIImpactFeedbackGenerator(style: .light)
-                        generator.impactOccurred()
-                        inning = max(inning, 7) + 1
-                    }
-                    Spacer(minLength: 0)
                 }
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .padding(.horizontal, 12)
 
-            HStack(spacing: 0) {
-                largeCountEditor(prefix: "B", count: balls, maxCount: 3, filledColor: .red, shape: .circle) { idx in
-                    let value = idx + 1
-                    balls = (balls == value) ? max(0, value - 1) : value
-                    onProgressChange()
-                }
-                .frame(maxWidth: .infinity)
-
-                largeCountEditor(prefix: "S", count: strikes, maxCount: 2, filledColor: .green, shape: .circle) { idx in
-                    let value = idx + 1
-                    strikes = (strikes == value) ? max(0, value - 1) : value
-                    onProgressChange()
-                }
-                .frame(maxWidth: .infinity)
-
-                largeCountEditor(prefix: "O", count: outs, maxCount: 3, filledColor: .primary, shape: .square, onTapIndex: onOutsTapIndex)
-                    .scaleEffect(showOutsFlash ? 1.08 : 1.0)
-                    .shadow(color: showOutsFlash ? Color.red.opacity(0.35) : .clear, radius: showOutsFlash ? 8 : 0, x: 0, y: 0)
-                    .animation(.easeInOut(duration: 0.18), value: showOutsFlash)
-                    .frame(maxWidth: .infinity)
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 2)
-
-            BasesEditorRow(
-                bases: bases,
-                runnerChoices: runnerChoices,
-                onSetRunner: onSetRunner,
-                onRunnerEvent: onRunnerEvent,
-                onClearBases: onClearBases
-            )
-                .padding(.horizontal, 12)
-
-            Divider()
-
-            VStack(spacing: 6) {
-                StatsPanelCard {
-                    StatStepper(label: homeTeamLabel, value: $us, onChange: onProgressChange)
-                    StatDivider()
-                    Spacer(minLength: 0)
-                    // Was .fixedSize() with 8pt spacers either side. Both
-                    // sides of this row are team names now rather than
-                    // "US"/"THEM", so the centre caption yields space to them
-                    // instead of holding its full width.
-                    Text("Score")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.blue)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .layoutPriority(0)
-                    Spacer(minLength: 0)
-                    StatDivider()
-                    StatStepper(label: awayTeamLabel, value: $them, labelPosition: .trailing, onChange: onProgressChange)
-                }
-            }
-            .padding(.horizontal, 12)
-
-            // Clip, Quick Send chips and the tray, under the Score row
-            // (user's call, 2026-11-24).
             GameClipRow(clip: clipContext)
+                .padding(10)
+                .modifier(GamePanelSection())
                 .padding(.horizontal, 12)
+                .padding(.bottom, 6)
         }
-        .contentShape(Rectangle())
-        .padding(.vertical, 2)
+        .frame(maxHeight: .infinity)
         .onAppear {
             let clampedBalls = max(0, min(3, balls))
             let clampedStrikes = max(0, min(2, strikes))
@@ -13895,6 +14049,62 @@ private struct ProgressGameView: View {
                 strikeToggles = (0..<2).map { $0 < newStrikes }
             }
         }
+    }
+
+    private func sections(revealRunnerActions: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // The Game tab's sections (2026-12-08, user's layout): innings on
+            // one row (scrolls sideways if needed), then the count, runners
+            // and clips each in their own rounded box. The score's − / + live
+            // in the popup off the top row's score.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    inningLabel
+                    inningCircles(Array(inningWindow), withAdd: true)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+            }
+            .modifier(GamePanelSection())
+            .padding(.horizontal, 12)
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    ballsEditor.frame(maxWidth: .infinity)
+                    strikesEditor.frame(maxWidth: .infinity)
+                    outsEditor.frame(maxWidth: .infinity)
+                }
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 18) { ballsEditor; strikesEditor }
+                    outsEditor
+                }
+                VStack(alignment: .leading, spacing: 14) {
+                    ballsEditor
+                    strikesEditor
+                    outsEditor
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(GamePanelSection())
+            .padding(.horizontal, 12)
+
+            BasesEditorRow(
+                bases: bases,
+                runnerChoices: runnerChoices,
+                onSetRunner: onSetRunner,
+                onRunnerEvent: onRunnerEvent,
+                onClearBases: onClearBases,
+                defense: defense,
+                onFielders: onFielders,
+                onActionsShown: revealRunnerActions
+            )
+                .padding(10)
+                .modifier(GamePanelSection())
+                .padding(.horizontal, 12)
+        }
+        .contentShape(Rectangle())
+        .padding(.vertical, 2)
     }
 
     /// Larger, tappable balls/strikes/outs editor for this revealed panel —
@@ -14273,6 +14483,8 @@ struct JerseyRow: View {
     let activeLiveId: String?
     @Binding var isReordering: Bool
     let onSelectedBatterChanged: (JerseyCell) -> Void
+    /// Shown under the number (2026-12-08, TrackerLayout.batterLastName).
+    var lastName: String? = nil
 
     @State private var showActionsSheet: Bool = false
     @State private var showDeleteConfirm: Bool = false
@@ -14283,7 +14495,7 @@ struct JerseyRow: View {
     var body: some View {
         let isSelected = selectedBatterId == cell.id
 
-        JerseyCellView(cell: cell)
+        JerseyCellView(cell: cell, lastName: lastName, size: TrackerLayout.batterButtonSize)
             .modifier(JiggleEffect(isActive: isReordering))
             .background(isSelected ? Color.blue : Color.white)
             .overlay(
@@ -16194,27 +16406,6 @@ struct NoCodeGridKeyBlocker: View {
     }
 }
 
-/// The "vs. opponent" bubble at the zone's bottom edge.
-private struct ZoneOpponentLabel: View {
-    /// "Reds 14U B vs. Hawks 15U A", or "vs. Hawks" before both sides'
-    /// teams have loaded - see `zoneMatchupTitle`.
-    let title: String
-
-    var body: some View {
-        Text(title)
-            .font(.subheadline.weight(.semibold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
-            .foregroundStyle(.primary)
-            .frame(maxWidth: 230, alignment: .center)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.ultraThinMaterial)
-            .clipShape(Capsule())
-            .shadow(color: .black.opacity(0.2), radius: 2, x: 0, y: 2)
-    }
-}
-
 /// Bottom-left corner: text-only Reset, sized to the shared corner block
 /// height so it lines up with Undo on the opposite corner.
 private struct ZoneResetButton: View {
@@ -16287,34 +16478,74 @@ private struct TrackerTopCardStyle: ViewModifier {
 private struct ZoneGameStatsButtons: View {
     let isGame: Bool
     @Binding var showStats: Bool
-    @Binding var showSummary: Bool
 
     var body: some View {
         if isGame {
-            VStack(spacing: 6) {
-                Button(action: { showStats = true }) {
-                    Image(systemName: "chart.bar")
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial)
-                        .clipShape(Capsule())
-                        .shadow(color: .black.opacity(0.2), radius: 2, x: 0, y: 2)
-                }
-                .buttonStyle(.plain)
+            // One button (2026-12-08): the sheet has Pitcher | Game.
+            button("chart.bar", "Stats") { showStats = true }
                 .accessibilityLabel("Game Stats")
-
-                Button(action: { showSummary = true }) {
-                    Image(systemName: "doc.text")
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial)
-                        .clipShape(Capsule())
-                        .shadow(color: .black.opacity(0.2), radius: 2, x: 0, y: 2)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Game Summary")
-            }
         }
+    }
+
+    private func button(_ icon: String, _ word: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            CardIconWordLabel(icon: icon, word: word)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Icon over a small word - Stats, Summary and Switch on the pitching card
+/// share it, narrow enough that the card keeps its old width (a wider card
+/// squeezed the Key card and hid pitch chips, 2026-12-07).
+private struct CardIconWordLabel: View {
+    let icon: String
+    let word: String
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Image(systemName: icon)
+                .font(.caption.weight(.semibold))
+            Text(word)
+                .font(.system(size: 10, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .frame(minWidth: 40)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .shadow(color: .black.opacity(0.2), radius: 2, x: 0, y: 2)
+    }
+}
+
+/// Flips the half inning: the batting team pitches, the pitching team bats.
+private struct SwitchSidesButton: View {
+    let isBusy: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            // As tall as the chips card, as wide as the at-bat column
+            // (2026-12-08): "1/2 Inning" - it ends a half inning.
+            VStack(spacing: 2) {
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.title3.weight(.semibold))
+                Text("1/2")
+                    .font(.subheadline.weight(.bold))
+                Text("Inning")
+                    .font(.caption.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .modifier(TrackerTopCardStyle())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(isBusy ? 0.45 : 1)
+        .accessibilityLabel("Switch sides")
+        .accessibilityHint("The batting team pitches next")
+        .accessibilityIdentifier("pitching.switch")
     }
 }
 
@@ -16324,10 +16555,35 @@ private struct BatterSideOverlay: View {
     let SZwidth: CGFloat
     var verticalOffset: CGFloat = -20
     let batterSide: BatterSide
+    /// Bumped on every new batter: the selected side's button flashes twice
+    /// (2026-12-09, user) so a wrong side gets noticed.
+    var flashCount: Int = 0
     let showsScoutInPlayIndicator: Bool
     let onSelect: (BatterSide) -> Void
 
     private let iconSize: CGFloat = 36
+    @State private var flashOn = false
+    /// The whole flash, for UI tests (the on/off steps are too quick to read).
+    @State private var flashing = false
+
+    private func flashRing(_ side: BatterSide) -> some View {
+        Circle()
+            .fill(Color.yellow.opacity(flashOn && batterSide == side ? 0.55 : 0))
+            .frame(width: iconSize + 14, height: iconSize + 14)
+            .scaleEffect(flashOn && batterSide == side ? 1.15 : 0.9)
+            .allowsHitTesting(false)
+    }
+
+    private func flash() {
+        flashing = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { flashing = false }
+        let steps: [(Double, Bool)] = [(0, true), (0.25, false), (0.5, true), (0.75, false)]
+        for (delay, on) in steps {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                withAnimation(.easeInOut(duration: 0.2)) { flashOn = on }
+            }
+        }
+    }
 
     var body: some View {
         HStack {
@@ -16340,8 +16596,11 @@ private struct BatterSideOverlay: View {
                         .renderingMode(.template)
                         .frame(width: iconSize, height: iconSize)
                         .foregroundColor(batterSide == .left ? .primary : .gray.opacity(0.4))
+                        .background(flashRing(.left))
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("batterSide.left")
+                .accessibilityValue(flashing && batterSide == .left ? "flashing" : "")
 
                 if showsScoutInPlayIndicator {
                     Image(systemName: "chevron.down")
@@ -16362,9 +16621,13 @@ private struct BatterSideOverlay: View {
                     .renderingMode(.template)
                     .frame(width: iconSize, height: iconSize)
                     .foregroundColor(batterSide == .right ? .primary : .gray.opacity(0.4))
+                    .background(flashRing(.right))
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("batterSide.right")
+            .accessibilityValue(flashing && batterSide == .right ? "flashing" : "")
         }
+        .onChange(of: flashCount) { _, _ in flash() }
         .frame(width: SZwidth)
         .padding(.horizontal, 12)
         .padding(.top, 6)

@@ -92,7 +92,7 @@ final class FieldingUITests: XCTestCase {
     /// a fielder's choice - the runner is put out on their own, and SS
     /// then 2B on their Fielded by row reads 6-4 and is saved.
     func testSixFourFieldersChoiceIsSavedWithThePitch() {
-        let countBox = app.buttons["Edit Count, Inning, Runners and Score"]
+        let countBox = app.trackerViewToggle.buttons["Game"]
         XCTAssertTrue(countBox.waitForExistence(timeout: 15))
         countBox.tap()
         let first = app.buttons["runners.bag.1"]

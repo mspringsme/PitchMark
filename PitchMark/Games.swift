@@ -24,11 +24,24 @@ struct JerseyCell: Identifiable {
 
 struct JerseyCellView: View {
     let cell: JerseyCell
+    /// The game screen's at-bat column (2026-12-08): the batter's last name
+    /// under the number, in a wider button. The number keeps its size.
+    var lastName: String? = nil
+    var size: CGSize = CGSize(width: 40, height: 40)
 
     var body: some View {
-        Text(cell.jerseyNumber)
-            .font(.headline)
-            .frame(width: 40, height: 40) // Square shape
+        VStack(spacing: 0) {
+            Text(cell.jerseyNumber)
+                .font(.headline)
+            if let lastName {
+                Text(lastName)
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 2)
+            }
+        }
+            .frame(width: size.width, height: size.height)
             .background(Color.clear)
             .cornerRadius(6)
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3), lineWidth: 1))

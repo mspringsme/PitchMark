@@ -994,6 +994,8 @@ struct PitchCardView: View {
     /// Shown in the header before "Pitch #" (the coach's Pitch replay
     /// button, PitchCardReplay).
     var headerAccessory: AnyView? = nil
+    /// Our team at bat on this pitch: the card is gray (2026-12-08, user).
+    var ourTeamBatting: Bool = false
 
     let onLongPress: () -> Void
     
@@ -1017,9 +1019,11 @@ struct PitchCardView: View {
         headerTitle: String? = nil,
         hideHeader: Bool = false,
         headerAccessory: AnyView? = nil,
+        ourTeamBatting: Bool = false,
         onLongPress: @escaping (() -> Void) = {}
     ) {
         self.headerAccessory = headerAccessory
+        self.ourTeamBatting = ourTeamBatting
         self.batterSide = batterSide
         self.leftImage = leftImage
         self.topText = topText
@@ -1271,7 +1275,7 @@ struct PitchCardView: View {
     
     private var cardBackground: some View {
         RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .fill(Color(.systemBackground))
+            .fill(ourTeamBatting ? Color(.systemGray5) : Color(.systemBackground))
             .shadow(color: .black.opacity(trackingMode == .scout ? 0.08 : 0.15), radius: trackingMode == .scout ? 4 : 6, x: 0, y: trackingMode == .scout ? 2 : 3)
     }
 
@@ -1469,6 +1473,16 @@ struct CardMatchupNames: Equatable {
 /// used to always show the game's opponent, which read backwards whenever
 /// the other team's pitcher was throwing.
 enum CardHeader {
+    /// Our team was at bat on this pitch - the opponent was in the field.
+    /// Unknown (a pitch saved before `fieldingTeamId`, or no team of ours on
+    /// the game) is not ours.
+    static func ourTeamBatting(fieldingTeamId: String?, matchup: CardMatchupNames?) -> Bool {
+        guard let fielding = fieldingTeamId, !fielding.isEmpty, let matchup else { return false }
+        if let ours = matchup.homeTeamId, !ours.isEmpty { return fielding != ours }
+        if let theirs = matchup.awayTeamId, !theirs.isEmpty { return fielding == theirs }
+        return false
+    }
+
     static func title(pitcherName: String, event: PitchEvent, matchup: CardMatchupNames?, fallbackOpponent: String?) -> String {
         var batting: String? = fallbackOpponent
         if let matchup, let fielding = event.fieldingTeamId, !fielding.isEmpty {
@@ -1781,6 +1795,7 @@ struct PitchResultCard: View {
                                               matchup: matchup, fallbackOpponent: derivedGameTitle(from: event)),
                 hideHeader: isParticipant,
                 headerAccessory: replayButton,
+                ourTeamBatting: CardHeader.ourTeamBatting(fieldingTeamId: event.fieldingTeamId, matchup: matchup),
                 onLongPress: { }
             )
         }
@@ -2207,13 +2222,16 @@ struct PitchEventDetailPopover: View {
         return VStack(alignment: .leading, spacing: 4) {
             Text("Position / Order")
                 .font(.subheadline.weight(.semibold))
-            HStack(spacing: 10) {
+            // Tight on purpose: two of these rows sit side by side (one per
+            // team) and must fit the smallest iPhone - at 36 pt buttons and
+            // 10 pt gaps they ran ~10 pt past the screen (2026-12-07).
+            HStack(spacing: 4) {
                 Button {
                     fieldPositionsTarget = FieldPositionsTarget(id: group.id, title: group.title, cells: cells)
                 } label: {
                     Image(systemName: "baseball.diamond.bases")
                         .font(.subheadline.weight(.semibold))
-                        .frame(width: 36, height: 30)
+                        .frame(width: 32, height: 30)
                         .background(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .fill(Color(.systemGray5))
@@ -2223,7 +2241,8 @@ struct PitchEventDetailPopover: View {
                 .accessibilityLabel("Field positions")
                 orderArrow("chevron.up", label: "Move batter up", target: up, moving: moving)
                 orderArrow("chevron.down", label: "Move batter down", target: down, moving: moving)
-                LineupRulesButton(sport: LineupSport(rawValue: lineupSportRaw) ?? .softball) {
+                LineupRulesButton(sport: LineupSport(rawValue: lineupSportRaw) ?? .softball,
+                                  compactWhenNarrow: true) {
                     showLineupRulesGuide = true
                 }
             }
@@ -2240,7 +2259,7 @@ struct PitchEventDetailPopover: View {
         } label: {
             Image(systemName: systemImage)
                 .font(.subheadline.weight(.bold))
-                .frame(width: 36, height: 30)
+                .frame(width: 32, height: 30)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(Color(.systemGray5))

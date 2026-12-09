@@ -129,6 +129,9 @@ struct QueuedClip: Codable, Identifiable, Equatable {
 struct PendingClipMessage: Identifiable, Equatable {
     var recipient: QuickSendRecipient
     var clipIds: [String]
+    /// Someone added after these clips were recorded: this game's clips
+    /// they haven't had (2026-12-08).
+    var isCatchUp = false
     var id: String { recipient.id }
 }
 
@@ -146,10 +149,28 @@ enum ClipSendQueue {
         }
     }
 
+    /// Every person on the Quick Send list, in list order (2026-12-08: the
+    /// sheet used to list only people with clips queued, so anyone added
+    /// after a clip was recorded never appeared). People with clips waiting
+    /// get those; anyone else gets this game's clips they haven't had
+    /// (`isCatchUp`). Nobody is left off unless there's nothing to send.
+    static func sendMessages(clips: [QueuedClip], recipients: [QuickSendRecipient]) -> [PendingClipMessage] {
+        let ordered = clips.sorted { $0.queuedAt < $1.queuedAt }
+        return recipients.compactMap { r in
+            let waiting = ordered.filter { $0.isPending(for: r.id) }.map(\.id)
+            if !waiting.isEmpty { return PendingClipMessage(recipient: r, clipIds: waiting) }
+            let notHad = ordered.filter { !$0.recipientIds.contains(r.id) && $0.sentAt[r.id] == nil }.map(\.id)
+            return notHad.isEmpty ? nil : PendingClipMessage(recipient: r, clipIds: notHad, isCatchUp: true)
+        }
+    }
+
+    /// Marks the clips sent to this person - adding them to a clip recorded
+    /// before they were on the list, so a catch-up send counts.
     static func markSent(_ clips: [QueuedClip], clipIds: [String], recipientId: String, at date: Date) -> [QueuedClip] {
         clips.map { clip in
-            guard clipIds.contains(clip.id), clip.recipientIds.contains(recipientId) else { return clip }
+            guard clipIds.contains(clip.id) else { return clip }
             var copy = clip
+            if !copy.recipientIds.contains(recipientId) { copy.recipientIds.append(recipientId) }
             copy.sentAt[recipientId] = date
             return copy
         }

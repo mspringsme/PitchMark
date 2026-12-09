@@ -24,7 +24,10 @@ final class CardReplayUITests: XCTestCase {
     private func saveBall(first: Bool) {
         let chip = app.buttons["4 Seam"]
         XCTAssertTrue(chip.waitForExistence(timeout: 15))
-        if first { chip.pickChip() }
+        // Every pitch re-picks the chip: it's what brings the zone forward
+        // from behind the Game panel (2026-12-08).
+        _ = first
+        chip.pickChip()
         app.buttons["Ball Up"].tap()
         sleep(1)
         app.buttons["Ball Up"].firstMatch.tap()

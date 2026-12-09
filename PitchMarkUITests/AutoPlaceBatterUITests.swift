@@ -42,7 +42,7 @@ final class AutoPlaceBatterUITests: XCTestCase {
                        file: file, line: line)
     }
 
-    private var countBox: XCUIElement { app.buttons["Edit Count, Inning, Runners and Score"] }
+    private var countBox: XCUIElement { app.trackerViewToggle.buttons["Game"] }
 
     private func putRunnerOnFirst() {
         XCTAssertTrue(countBox.waitForExistence(timeout: 15))

@@ -14,7 +14,7 @@ final class RunnerCardUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestDemo"]
         app.launch()
-        let countBox = app.buttons["Edit Count, Inning, Runners and Score"]
+        let countBox = app.trackerViewToggle.buttons["Game"]
         XCTAssertTrue(countBox.waitForExistence(timeout: 15))
         countBox.tap()
         let first = app.buttons["runners.bag.1"]

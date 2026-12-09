@@ -252,24 +252,42 @@ private struct FieldDiagram: View {
 /// The lineup sheet's "i": "DP/Flex" (softball) or "DH" (baseball).
 struct LineupRulesButton: View {
     let sport: LineupSport
+    /// In the lineup sheet's narrow per-team row: drop the words and keep
+    /// the ⓘ when they don't fit (2026-12-07), instead of pushing the row
+    /// wider than its column.
+    var compactWhenNarrow: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 3) {
-                Text(sport == .softball ? "DP/Flex" : "DH")
-                    .font(.caption.weight(.bold))
-                Image(systemName: "info.circle")
-                    .font(.subheadline.weight(.semibold))
+            if compactWhenNarrow {
+                ViewThatFits(in: .horizontal) {
+                    label(withWords: true)
+                    label(withWords: false)
+                }
+            } else {
+                label(withWords: true)
             }
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 8)
-            .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(.systemGray5)))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(sport == .softball ? "DP and Flex help" : "DH help")
         .accessibilityIdentifier("lineup.rulesInfo")
+    }
+
+    private func label(withWords: Bool) -> some View {
+        HStack(spacing: 3) {
+            if withWords {
+                Text(sport == .softball ? "DP/Flex" : "DH")
+                    .font(.caption.weight(.bold))
+                    .fixedSize()
+            }
+            Image(systemName: "info.circle")
+                .font(.subheadline.weight(.semibold))
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 8)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(.systemGray5)))
     }
 }
 

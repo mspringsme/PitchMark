@@ -46,6 +46,8 @@ final class TrackGameEstimateUITests: XCTestCase {
         let track = app.buttons["Track Game"]
         XCTAssertTrue(track.waitForExistence(timeout: 5))
         track.tap()
+        // These tests tap the zone with no chip: bring it forward (2026-12-08).
+        app.showZone()
     }
 
     /// Field tap, batter safe at 1st, Save Result, Save.
@@ -70,6 +72,7 @@ final class TrackGameEstimateUITests: XCTestCase {
     }
 
     private func cardTexts() -> [String] {
+        app.showGamePanel()
         let cards = app.buttons["Cards"].firstMatch
         reveal(cards)
         cards.tap()
@@ -117,7 +120,7 @@ final class TrackGameEstimateUITests: XCTestCase {
     }
 
     func testAPitchAfterAStealSitsAboveIt() {
-        let countBox = app.buttons["Edit Count, Inning, Runners and Score"]
+        let countBox = app.trackerViewToggle.buttons["Game"]
         countBox.tap()
         let bag = app.buttons["runners.bag.1"]
         reveal(bag)

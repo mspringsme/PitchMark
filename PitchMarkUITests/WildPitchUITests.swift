@@ -41,7 +41,7 @@ final class WildPitchUITests: XCTestCase {
 
     func testWildPitchScoresRunnerFromThird() {
         // A runner on 3rd, from the Runners panel.
-        let countBox = app.buttons["Edit Count, Inning, Runners and Score"]
+        let countBox = app.trackerViewToggle.buttons["Game"]
         XCTAssertTrue(countBox.waitForExistence(timeout: 15))
         countBox.tap()
         let third = app.buttons["runners.bag.3"]
@@ -78,8 +78,8 @@ final class WildPitchUITests: XCTestCase {
         let confirm = app.buttons["Save"]
         if confirm.waitForExistence(timeout: 3) { confirm.tap() }
 
-        waitForValue(app.otherElements["score.away"], "1", timeout: 8)
-        waitForValue(app.otherElements["score.home"], "0")
+        waitForValue(app.descendants(matching: .any)["score.away"].firstMatch, "1", timeout: 8)
+        waitForValue(app.descendants(matching: .any)["score.home"].firstMatch, "0")
         if !third.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
         waitForValue(third, "empty")
     }

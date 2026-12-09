@@ -2,11 +2,24 @@ import SwiftUI
 
 struct StrikeZoneHeatmapView: View {
     let events: [PitchEvent]
+    /// The batter the map is for (the at-bat heat map): shown beside the
+    /// zone, and the tap spots are named for their side. Nil on the stats
+    /// screens, where pitches to both sides mix (2026-12-08).
+    var batterSide: BatterSide? = nil
     var showLegend: Bool = true
     var interactionHint: String? = nil
     var resultChipColor: Color? = nil
     var resultChipColorResolver: ((String) -> Color)? = nil
     var onLocationTap: ((String, Bool) -> Void)? = nil
+
+    /// The zone is drawn the way the game screen draws a righty's: "Out" on
+    /// the left, "In" on the right. A lefty's In and Out are the other way
+    /// round there, so their pitches are placed with the two swapped - each
+    /// pitch lands where it was tapped. Before 2026-12-08 every pitch used
+    /// the righty layout, so a lefty's outside foul showed inside.
+    static func displayLocation(_ location: String, batterSide: BatterSide) -> String {
+        batterSide == .left ? PitchLabelManager(batterSide: .left).adjustedLabel(from: location) : location
+    }
 
     private enum Slot: Hashable {
         case inner(row: Int, col: Int)
@@ -275,10 +288,10 @@ struct StrikeZoneHeatmapView: View {
             let eventId = event.identity
             let eventPitch = event.pitch.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let calledSlot = parseSlot(
-                for: event.calledPitch?.location ?? "",
+                for: Self.displayLocation(event.calledPitch?.location ?? "", batterSide: event.batterSide),
                 preferStrike: event.calledPitch?.isStrike
             ) else { continue }
-            guard let resultSlot = parseSlot(for: event.location) else { continue }
+            guard let resultSlot = parseSlot(for: Self.displayLocation(event.location, batterSide: event.batterSide)) else { continue }
             let label = designation(for: event, resultSlot: resultSlot)
 
             if calledSlot == resultSlot {
@@ -408,6 +421,21 @@ struct StrikeZoneHeatmapView: View {
 
     var body: some View {
         VStack(alignment: .center, spacing: 10) {
+            if let batterSide {
+                // Which side the batter stands: the inside half is theirs.
+                HStack(spacing: 6) {
+                    if batterSide == .right { Spacer(minLength: 0) }
+                    Image(systemName: "figure.baseball")
+                        .font(.title2)
+                        .scaleEffect(x: batterSide == .left ? -1 : 1, y: 1)
+                    Text(batterSide == .left ? "Bats Left" : "Bats Right")
+                        .font(.subheadline.weight(.semibold))
+                    if batterSide == .left { Spacer(minLength: 0) }
+                }
+                .padding(.horizontal, 24)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("heatmap.batterSide")
+            }
             GeometryReader { geo in
                 let w = geo.size.width
                 let h = geo.size.height
@@ -577,7 +605,7 @@ struct StrikeZoneHeatmapView: View {
                     ForEach(0..<3, id: \.self) { row in
                         ForEach(0..<3, id: \.self) { col in
                             Button {
-                                onLocationTap?(strikeLabels[row][col], true)
+                                onLocationTap?(Self.displayLocation(strikeLabels[row][col], batterSide: batterSide ?? .right), true)
                             } label: {
                                 Circle()
                                     .fill(Color.clear)
@@ -596,7 +624,7 @@ struct StrikeZoneHeatmapView: View {
                     ForEach(Array(outerPoints.enumerated()), id: \.offset) { idx, p in
                         Button {
                             guard ballLabels.indices.contains(idx) else { return }
-                            onLocationTap?(ballLabels[idx], false)
+                            onLocationTap?(Self.displayLocation(ballLabels[idx], batterSide: batterSide ?? .right), false)
                         } label: {
                             Circle()
                                 .fill(Color.clear)
