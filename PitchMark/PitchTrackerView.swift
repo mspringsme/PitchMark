@@ -2725,7 +2725,7 @@ struct PitchTrackerView: View {
             let side = activeSide
             TrackerSelectionMemory.update(gameId: gid) { $0.choosePitcher(pid, for: side) }
         }
-        applySelectedPitcher(pitcher)
+        applySelectedPitcher(pitcher, byUser: true)
     }
 
     /// The side whose roster a lineup cell's player is on.
@@ -2778,19 +2778,30 @@ struct PitchTrackerView: View {
     /// so game entry can't check this on its own.
     private func reconcilePitcherWithSide() {
         let side = activeSide
-        // Read first: clearing below writes this side's memory.
+        // Nothing can be checked until the opponent's pitchers are known
+        // (SidePitcherRestore); this runs again when they, the rosters or
+        // the pitcher list load.
+        let hasAwayTeam = !(activeGameForBatterSetup?.awayTeamId ?? "").isEmpty
+        guard SidePitcherRestore.sidesKnown(
+            hasAwayTeam: hasAwayTeam,
+            awayPitchersLoadedForThisGame: isDemoMode
+                || (selectedGameId != nil && ui.awayPitchersLoadedGameId == selectedGameId))
+        else { return }
         let remembered = selectedGameId.flatMap { TrackerSelectionMemory.load(gameId: $0).pitcherId(for: side) }
         if let pid = selectedPitcherId,
            !pitcherBelongs(pid, to: side) {
             selectedPitcherId = nil
             persistSelectedPitcherId(nil, change: .offSide)
         }
-        guard selectedPitcherId == nil else { return }
-        if let pid = remembered,
-           pitcherBelongs(pid, to: side),
+        guard selectedPitcherId == nil else {
+            applyRememberedKeyForPitcherOnButton()
+            return
+        }
+        let atP = isGame ? pitcherAtPositionP(for: side)?.id : nil
+        let loaded = Set(pitchers.compactMap(\.id))
+        if let pid = SidePitcherRestore.pitcherToRestore(remembered: remembered, atP: atP,
+                                                         belongs: { pitcherBelongs($0, to: side) }, loaded: loaded),
            let pitcher = pitchers.first(where: { $0.id == pid }) {
-            applySelectedPitcher(pitcher)
-        } else if isGame, let pitcher = pitcherAtPositionP(for: side) {
             applySelectedPitcher(pitcher)
         }
     }
@@ -3100,9 +3111,11 @@ struct PitchTrackerView: View {
         if let awayTeamId = game?.awayTeamId, !awayTeamId.isEmpty {
             withOpponentAccess(awayTeamId: awayTeamId) {
                 self.loadAwayPitcherIds(awayTeamId: awayTeamId) {
+                    if game?.id == self.selectedGameId { self.ui.awayPitchersLoadedGameId = game?.id }
                     self.reconcilePitcherWithSide()
                 }
-                self.refreshAwayRoster(awayTeamId: awayTeamId)
+                // Its P may be who comes back (SidePitcherRestore).
+                self.refreshAwayRoster(awayTeamId: awayTeamId) { self.reconcilePitcherWithSide() }
             }
             // Joined teams too (2026-12-02): a parent tracking a team they
             // joined isn't its coach.
@@ -3132,9 +3145,8 @@ struct PitchTrackerView: View {
                 self.refreshHomeRoster(teamId: teamId) {
                     // A joined team's game: drop a pitcher who isn't on its
                     // roster (the last game's), now that the roster is known.
-                    if JoinedTracking.isJoinedTeamGame(game, uid: self.authManager.user?.uid) {
-                        self.reconcilePitcherWithSide()
-                    }
+                    // Any game: our P may be who comes back.
+                    self.reconcilePitcherWithSide()
                 }
             }
             authManager.loadMyTeams(includeJoined: true) { teams, _ in
@@ -3995,7 +4007,7 @@ struct PitchTrackerView: View {
            let templateId,
            !hiddenTemplateIdSet.contains(templateId),
            let template = templates.first(where: { $0.id.uuidString == templateId }) {
-            applyTemplate(template)
+            applyTemplate(template, source: .restored)
         }
 
         let pitcherId: String? = {
@@ -4016,8 +4028,13 @@ struct PitchTrackerView: View {
         }()
 
         // Only a pitcher from the side that's pitching - the per-game map
-        // holds whichever side was picked last.
-        if let pitcherId,
+        // holds whichever side was picked last. Not before the opponent's
+        // pitchers are known: until then every pitcher passes as ours
+        // (reconcilePitcherWithSide puts the right one back then).
+        let sidesKnown = !isGame || SidePitcherRestore.sidesKnown(
+            hasAwayTeam: !(currentGame?.awayTeamId ?? "").isEmpty,
+            awayPitchersLoadedForThisGame: ui.awayPitchersLoadedGameId == gameId)
+        if sidesKnown, let pitcherId,
            pitcherBelongs(pitcherId, to: activeSide),
            let pitcher = pitchers.first(where: { $0.id == pitcherId }) {
             applySelectedPitcher(pitcher)
@@ -4026,6 +4043,9 @@ struct PitchTrackerView: View {
            hiddenTemplateIdSet.contains(selected.id.uuidString) {
             selectedTemplate = visibleTemplates.first ?? templates.first
         }
+        // The pitcher already on the button keeps their own key (a force
+        // quit brought Kenzie back on No Key, 2026-12-09).
+        applyRememberedKeyForPitcherOnButton()
         refreshKeyPickedForActiveGame()
     }
 
@@ -4259,6 +4279,9 @@ struct PitchTrackerView: View {
     private enum TemplateSelectionSource {
         case user
         case live
+        /// The app putting a key back (the game's last key, a pitcher's own
+        /// key): never saved as the pitcher's choice (2026-12-09).
+        case restored
     }
 
     // MARK: - Template Apply Helper
@@ -4306,18 +4329,45 @@ struct PitchTrackerView: View {
     static var demoJoined: Bool { ProcessInfo.processInfo.arguments.contains("-UITestJoinedGame") }
 
     /// Saves the current pitcher's key choice for this game.
+    /// Puts the remembered key of the pitcher already on the button back
+    /// (TrackerKeyRules.keyForPitcherOnButton) - on game entry, reloads and
+    /// the same pitcher re-applied.
+    private func applyRememberedKeyForPitcherOnButton() {
+        guard !isDemoMode || Self.demoKeyMemory, isGame, isOwnerForActiveGame,
+              !TrackerKeyRules.keyIsOff(noKey: false, mode: currentTrackingMode),
+              let gid = selectedGameId, let pid = selectedPitcherId else { return }
+        let remembered = TrackerKeyRules.KeyChoice(stored: TrackerSelectionMemory.load(gameId: gid).keyChoice(for: pid))
+        let key: PitchTemplate? = {
+            guard case .key(let id)? = remembered else { return nil }
+            return templates.first(where: { $0.id.uuidString == id })
+        }()
+        switch TrackerKeyRules.keyForPitcherOnButton(remembered: remembered, rememberedKeyExists: key != nil) {
+        case .noKey?:
+            if !noKey { noKey = true }
+        case .key?:
+            if let key, noKey || selectedTemplate?.id != key.id {
+                noKey = false
+                applyTemplate(key, source: .restored)
+            }
+        case nil:
+            break
+        }
+    }
+
     private func rememberKeyChoice(_ choice: TrackerKeyRules.KeyChoice) {
         guard isGame, isOwnerForActiveGame, let gid = selectedGameId, let pid = selectedPitcherId else { return }
         TrackerSelectionMemory.update(gameId: gid) { $0.setKeyChoice(choice.stored, for: pid) }
     }
 
-    private func applySelectedPitcher(_ pitcher: Pitcher, allowTemplateOverride: Bool = true) {
+    /// `byUser`: the coach picked them - the only pick a side remembers
+    /// (SidePitcherRestore). Every other call is the app putting one back.
+    private func applySelectedPitcher(_ pitcher: Pitcher, allowTemplateOverride: Bool = true, byUser: Bool = false) {
         if !isDemoMode && isGame && !pitcher.isActiveOwner(currentUid: authManager.user?.uid) {
             return
         }
         let previousPitcherId = selectedPitcherId
         selectedPitcherId = pitcher.id
-        persistSelectedPitcherId(pitcher.id)
+        persistSelectedPitcherId(pitcher.id, change: byUser ? .picked : .restored)
 
         if isGame {
             syncLivePitcherSelectionIfOwner()
@@ -4334,7 +4384,8 @@ struct PitchTrackerView: View {
                 pitcherBelongs($0, to: activeSide)
             } ?? false
             if let replaced = TrackerKeyRules.replacedPitcher(previousPitcherId: previousPitcherId,
-                                                              newPitcherId: newPid, sameSide: sameSide) {
+                                                              newPitcherId: newPid, sameSide: sameSide,
+                                                              byUser: byUser) {
                 TrackerSelectionMemory.update(gameId: gid) { $0.setKeyChoice(nil, for: replaced) }
             }
             let remembered = TrackerKeyRules.KeyChoice(
@@ -4344,7 +4395,23 @@ struct PitchTrackerView: View {
                 return templates.first(where: { $0.id.uuidString == id })
             }()
             switch TrackerKeyRules.planForPitcher(previousPitcherId: previousPitcherId, newPitcherId: newPid,
-                                                  remembered: remembered, rememberedKeyExists: rememberedKey != nil) {
+                                                  remembered: remembered, rememberedKeyExists: rememberedKey != nil,
+                                                  byUser: byUser) {
+            case .quiet:
+                // Put back by the app with no choice saved: their own key,
+                // else No Key - never the pop-up.
+                let opponentKey = TrackerSelectionMemory.load(gameId: gid).opponentKey
+                    .flatMap(TrackerKeyRules.OpponentKey.init(rawValue:))
+                let usesOwnKey = TrackerKeyRules.remindsNewPitcher(side: activeSide, opponentKey: opponentKey)
+                    && !TrackerKeyRules.keyIsOff(noKey: false, mode: currentTrackingMode)
+                if usesOwnKey,
+                   let own = pitcher.templateId.flatMap({ tid in templates.first(where: { $0.id.uuidString == tid }) }) {
+                    noKey = false
+                    applyTemplate(own, source: .restored)
+                } else {
+                    noKey = true
+                }
+                return
             case .restore(.noKey):
                 noKey = true
                 return
@@ -4372,7 +4439,8 @@ struct PitchTrackerView: View {
                 }
                 return
             case .keep:
-                break
+                applyRememberedKeyForPitcherOnButton()
+                if isGame && noKey { return }
             }
         }
         if isGame && noKey { return }
@@ -4382,7 +4450,7 @@ struct PitchTrackerView: View {
         if let tid = pitcher.templateId,
            let template = templates.first(where: { $0.id.uuidString == tid }),
            selectedTemplate?.id != template.id {
-            applyTemplate(template)
+            applyTemplate(template, source: .restored)
         }
     }
     
@@ -7186,7 +7254,7 @@ struct PitchTrackerView: View {
                 presentQuickAddPlayer(teamId: teamId) { newPlayer in
                     guard let pid = newPlayer.pitcherId,
                           let pitcher = self.pitchers.first(where: { $0.id == pid }) else { return }
-                    self.applySelectedPitcher(pitcher)
+                    self.applySelectedPitcher(pitcher, byUser: true)
                 }
             }]
         } else if activeSide == .away {
@@ -7263,7 +7331,7 @@ struct PitchTrackerView: View {
                 if isGame {
                     choosePitcherForActiveSide(pitcher)
                 } else {
-                    applySelectedPitcher(pitcher)
+                    applySelectedPitcher(pitcher, byUser: true)
                 }
             },
             // The roster this list is built from is a cached snapshot, and a
@@ -11187,15 +11255,23 @@ struct PitchTrackerView: View {
             let defaults = UserDefaults.standard
             let persistedPitcherId = defaults.string(forKey: DefaultsKeys.lastPitcherId)
 
-            if let pid = persistedPitcherId,
-               let pitcher = loadedPitchers.first(where: { $0.id == pid }) {
-                self.applySelectedPitcher(pitcher)
-            } else if let first = loadedPitchers.first {
-                self.applySelectedPitcher(first)
+            // In a game each side's own pitcher comes back (remembered, else
+            // P) - never "the last one picked anywhere" or the list's first,
+            // which landed on the wrong side and was saved over the
+            // opponent's pitcher (2026-12-09, a force quit).
+            let inGame = self.selectedGameId != nil || self.pendingRestoreGameId != nil
+            if !inGame {
+                if let pid = persistedPitcherId,
+                   let pitcher = loadedPitchers.first(where: { $0.id == pid }) {
+                    self.applySelectedPitcher(pitcher)
+                } else if let first = loadedPitchers.first {
+                    self.applySelectedPitcher(first)
+                }
             }
 
             if let gameId = self.selectedGameId {
                 self.applyStoredSelections(for: gameId)
+                self.reconcilePitcherWithSide()
             }
         }
 
@@ -11657,7 +11733,7 @@ struct PitchTrackerView: View {
                 }
                 authManager.loadPitchers { loaded in
                     pitchers = loaded
-                    if selectedPitcherId == nil, let first = loaded.first {
+                    if !isGame, selectedPitcherId == nil, let first = loaded.first {
                         applySelectedPitcher(first)
                     }
                     if let gid = selectedGameId {

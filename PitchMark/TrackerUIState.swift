@@ -81,6 +81,8 @@ final class TrackerUIState: ObservableObject {
     /// (`ScoreboardValues.inningBottom`). Here, not @State, to keep the
     /// tracker's struct small.
     @Published var inningBottom: Bool = false
+    /// The game whose opponent pitchers have loaded (SidePitcherRestore).
+    var awayPitchersLoadedGameId: String? = nil
     @Published var showCodeAssignmentSheet: Bool = false
     @Published var pitcherName: String = ""
     @Published var lastObservedPendingCallId: String? = nil

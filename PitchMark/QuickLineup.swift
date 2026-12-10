@@ -49,3 +49,27 @@ extension AuthManager {
         next(0)
     }
 }
+
+/// Putting each side's pitcher back (2026-12-09, user: the opponent's
+/// pitcher was forgotten after a force quit). Only the coach's own picks
+/// are remembered; the app's restores read memory, never write it.
+enum SidePitcherRestore {
+    /// The pitcher to put on an empty button: the side's remembered one if
+    /// they still belong to the side and are loaded, else whoever is at P.
+    static func pitcherToRestore(remembered: String?, atP: String?,
+                                 belongs: (String) -> Bool, loaded: Set<String>) -> String? {
+        if let remembered, belongs(remembered), loaded.contains(remembered) { return remembered }
+        if let atP, loaded.contains(atP) { return atP }
+        return nil
+    }
+
+    /// Until the opponent's pitchers are known every pitcher looks like
+    /// ours, so no side check or restore can be trusted yet.
+    static func sidesKnown(hasAwayTeam: Bool, awayPitchersLoadedForThisGame: Bool) -> Bool {
+        !hasAwayTeam || awayPitchersLoadedForThisGame
+    }
+
+    static func remembers(_ change: TrackerSelectionMemory.PitcherChange) -> Bool {
+        change == .picked
+    }
+}

@@ -2713,7 +2713,7 @@ struct PitchEventDetailPopover: View {
 
     /// Two teams side by side, each a vertical list: bold team name, the
     /// batting order (order number, jersey, name), then the bench. The
-    /// columns together take about 70% of the screen height and scroll on
+    /// columns together take about 56% of the screen height and scroll on
     /// their own (2026-11-02, user's layout).
     @ViewBuilder
     private var battersSection: some View {
@@ -2723,6 +2723,7 @@ struct PitchEventDetailPopover: View {
                 // The Guide's "?" sits up here, once for the sheet: in each
                 // team's Position / Order row it made two columns wider
                 // than the screen and clipped the whole sheet (2026-12-07).
+                // Centered, clear of the sheet's ✕ (2026-12-09, user).
                 HStack {
                     Spacer()
                     GuideLink(article: "lineup-gear-sheet", compact: true)
@@ -2736,6 +2737,7 @@ struct PitchEventDetailPopover: View {
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("lineup.select")
                     }
+                    Spacer()
                 }
                 HStack(alignment: .top, spacing: 10) {
                     if showsGroups {
@@ -2767,8 +2769,11 @@ struct PitchEventDetailPopover: View {
         }
     }
 
+    /// Shorter than before (was 70%, 2026-12-09): the lists scroll inside
+    /// the columns, and the action row and Pitch cards sit above the home
+    /// indicator without scrolling the sheet.
     private var lineupColumnsHeight: CGFloat {
-        UIScreen.main.bounds.height * 0.7
+        UIScreen.main.bounds.height * 0.56
     }
 
     private func teamColumn(_ group: LineupBatterGroup) -> some View {

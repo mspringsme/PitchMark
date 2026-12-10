@@ -1612,10 +1612,31 @@ tracker's own type is at the stack limit) and the width math (tested).
   that team's own players are in the game or on its bench (bare numbers
   in the column don't count) - adds number-only players and puts them in
   the batting order (`fillQuickLineup`).
-- **Taking the other team's pitcher off the button never erases a side's
-  remembered pitcher** (`TrackerSelectionMemory.notePitcherOnButton`,
-  `.offSide`). It used to save "nobody", and when the restore ran before
-  the rosters loaded the opponent's pitcher was forgotten for good.
+- **Only the coach's own pick is a side's remembered pitcher**
+  (`SidePitcherRestore`, `TrackerSelectionMemory.notePitcherOnButton`:
+  `.picked` writes; `.offSide` and `.restored` never do;
+  `applySelectedPitcher(byUser:)`). Two bugs: taking the other team's
+  pitcher off saved "nobody", and the launch-time "last / first pitcher"
+  pick saved over the opponent's pitcher after a force quit. In a game
+  that launch pick is gone; `reconcilePitcherWithSide` puts each side's
+  pitcher back (remembered, else P) once the opponent's pitchers are
+  known (`ui.awayPitchersLoadedGameId`), and again when rosters or the
+  pitcher list load. The demo can't exercise the launch path - check a
+  force quit on a phone.
+- **Key choices follow the same rule (K2, 2026-12-09):** only the coach's
+  own pitching change forgets the replaced pitcher's key
+  (`replacedPitcher(byUser:)`); the "No key for..." pop-up is only for the
+  coach's own pick - a pitcher the app puts back with no remembered key
+  is `.quiet` (own linked key, else No Key). Keys the app puts back
+  (`TemplateSelectionSource.restored`) are never saved as a pitcher's
+  choice. A load-time swap had made the opponent's #5 "replace" Kenzie
+  and forgot her key.
+- **The pitcher already on the button gets their remembered key**
+  (`keyForPitcherOnButton`, `applyRememberedKeyForPitcherOnButton`): a
+  game opens on No Key and only a pitcher *change* restored a key, so a
+  force quit brought the same pitcher back on No Key until a side switch.
+  Runs at the end of `applyStoredSelections`, on `.keep`, and in
+  `reconcilePitcherWithSide`.
 
 ## Heat map and Send Clips fixes (2026-12-08)
 

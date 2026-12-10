@@ -91,6 +91,10 @@ struct TrackerSelectionMemory: Codable, Equatable {
         case picked
         /// Taken off because they're on the other team - not a choice.
         case offSide
+        /// Put back by the app (remembered, P, a reload) - not a choice
+        /// either (2026-12-09: a launch-time "first pitcher" pick saved over
+        /// the opponent's remembered pitcher after a force quit).
+        case restored
     }
 
     /// The button's pitcher changed. Only a pick is remembered for the side:
@@ -99,7 +103,7 @@ struct TrackerSelectionMemory: Codable, Equatable {
     /// the rosters loaded, the opponent's pitcher was forgotten for good -
     /// the coach re-picked them over and over (2026-12-09, user).
     mutating func notePitcherOnButton(_ id: String?, side: GameSide, change: PitcherChange) {
-        guard change == .picked else { return }
+        guard SidePitcherRestore.remembers(change) else { return }
         setPitcher(id, for: side)
     }
 

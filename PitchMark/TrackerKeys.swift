@@ -69,6 +69,11 @@ enum TrackerKeyRules {
         case restore(KeyChoice)
         /// No choice yet: No Key and the pop-up.
         case ask
+        /// No choice yet, but the app put this pitcher back (a reload, a
+        /// side restore): their own key if they have one, else No Key - no
+        /// pop-up (2026-12-09: "No key for Kenzie" popped at launch, with
+        /// the other team pitching).
+        case quiet
         /// The same pitcher again: change nothing.
         case keep
     }
@@ -76,19 +81,37 @@ enum TrackerKeyRules {
     /// What happens when a pitcher comes in. A remembered key that no
     /// longer exists counts as no choice.
     static func planForPitcher(previousPitcherId: String?, newPitcherId: String,
-                               remembered: KeyChoice?, rememberedKeyExists: Bool) -> PitcherInPlan {
+                               remembered: KeyChoice?, rememberedKeyExists: Bool,
+                               byUser: Bool = true) -> PitcherInPlan {
         if previousPitcherId == newPitcherId { return .keep }
         switch remembered {
         case .noKey?: return .restore(.noKey)
         case .key(let id)? where rememberedKeyExists: return .restore(.key(id))
-        default: return .ask
+        default: return byUser ? .ask : .quiet
         }
     }
 
-    /// The pitcher whose choice is forgotten: one replaced by another on the
-    /// same side. A side switch replaces no one.
-    static func replacedPitcher(previousPitcherId: String?, newPitcherId: String, sameSide: Bool) -> String? {
-        guard let previousPitcherId, previousPitcherId != newPitcherId, sameSide else { return nil }
+    /// The key to show for the pitcher already on the button when a game
+    /// opens or reloads (2026-12-09): their remembered choice. Nil = no
+    /// choice, leave it. A game opens on No Key and only a pitcher *change*
+    /// used to put a remembered key back, so after a force quit the same
+    /// pitcher came back on No Key until a side switch.
+    static func keyForPitcherOnButton(remembered: KeyChoice?, rememberedKeyExists: Bool) -> KeyChoice? {
+        switch remembered {
+        case .noKey?: return .noKey
+        case .key(let id)? where rememberedKeyExists: return .key(id)
+        default: return nil
+        }
+    }
+
+    /// The pitcher whose choice is forgotten: one the coach replaced with
+    /// another on the same side. A side switch replaces no one, and neither
+    /// does the app putting a pitcher back - while a game loads the
+    /// opponent's pitcher can look like ours, and Kenzie's key was lost to
+    /// that swap (2026-12-09).
+    static func replacedPitcher(previousPitcherId: String?, newPitcherId: String, sameSide: Bool,
+                                byUser: Bool = true) -> String? {
+        guard byUser, let previousPitcherId, previousPitcherId != newPitcherId, sameSide else { return nil }
         return previousPitcherId
     }
 
