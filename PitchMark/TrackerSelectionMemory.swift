@@ -85,6 +85,24 @@ struct TrackerSelectionMemory: Codable, Equatable {
         sides[side.rawValue, default: SideState()].pitcherId = id
     }
 
+    /// Why the pitcher on the button changed (2026-12-09).
+    enum PitcherChange {
+        /// The coach picked someone (or no one), or a player was put at P.
+        case picked
+        /// Taken off because they're on the other team - not a choice.
+        case offSide
+    }
+
+    /// The button's pitcher changed. Only a pick is remembered for the side:
+    /// taking the other team's pitcher off the button used to save "nobody"
+    /// as this side's pitcher, and when the restore that follows ran before
+    /// the rosters loaded, the opponent's pitcher was forgotten for good -
+    /// the coach re-picked them over and over (2026-12-09, user).
+    mutating func notePitcherOnButton(_ id: String?, side: GameSide, change: PitcherChange) {
+        guard change == .picked else { return }
+        setPitcher(id, for: side)
+    }
+
     mutating func setBatter(_ id: UUID?, for side: GameSide) {
         sides[side.rawValue, default: SideState()].batterId = id?.uuidString
     }

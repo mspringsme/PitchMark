@@ -1937,6 +1937,8 @@ struct LineupBatterGroup: Identifiable {
     /// Roster players left off the bench because this user archived them.
     /// Named under the bench so a short bench never looks like a bug.
     var archivedNames: [String] = []
+    /// An empty opponent column offers "Quick lineup: #1-#9" (2026-12-09).
+    var offersQuickLineup = false
 }
 
 /// A roster player on the bench, in terms this file can hold - it is also
@@ -2053,6 +2055,8 @@ struct PitchEventDetailPopover: View {
     /// enforced. nil callback = read-only.
     var notBattingBatterIds: Set<UUID> = []
     var onNotBattingChanged: ((Set<UUID>) -> Void)? = nil
+    /// Fills an empty opponent column with #1-#9 (PitchMark only).
+    var onQuickLineup: ((LineupBatterGroup) -> Void)? = nil
     @AppStorage(LineupSport.storageKey) private var lineupSportRaw: String = LineupSport.softball.rawValue
     @State private var showLineupRulesGuide = false
     @State private var batterNotes: String = ""
@@ -2795,6 +2799,16 @@ struct PitchEventDetailPopover: View {
                         emptyRowNote("No one in the game yet.")
                     } else {
                         lineupList(group.cells)
+                    }
+                    if group.offersQuickLineup, let onQuickLineup {
+                        Button {
+                            onQuickLineup(group)
+                        } label: {
+                            Label("Quick lineup: #1–#9", systemImage: "list.number")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("lineup.quickLineup.\(group.id)")
                     }
                     if !group.bench.isEmpty {
                         sectionCaption("Bench", allIds: isSelectingPlayers ? group.bench.map(\.id) : [],

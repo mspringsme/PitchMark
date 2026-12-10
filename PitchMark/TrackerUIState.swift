@@ -77,6 +77,10 @@ final class TrackerUIState: ObservableObject {
     @Published var opponentKeyPrompt: String? = nil
     /// Bumped on every batter change: the batter-side button flashes.
     @Published var batterFlashCount: Int = 0
+    /// Bottom of the inning (2026-12-09) - part of the synced scoreboard
+    /// (`ScoreboardValues.inningBottom`). Here, not @State, to keep the
+    /// tracker's struct small.
+    @Published var inningBottom: Bool = false
     @Published var showCodeAssignmentSheet: Bool = false
     @Published var pitcherName: String = ""
     @Published var lastObservedPendingCallId: String? = nil

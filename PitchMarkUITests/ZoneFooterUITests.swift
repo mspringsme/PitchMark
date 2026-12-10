@@ -175,3 +175,26 @@ final class RecentPitchResultUITests: XCTestCase {
         XCTAssertEqual(newest(0).word, "Foul")
     }
 }
+
+/// I1 (UI): tapping an inning circle twice goes top, then bottom.
+@MainActor
+final class InningHalfUITests: XCTestCase {
+    func testTwoTapsTopThenBottom() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestDemo"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["pitching.side"].waitForExistence(timeout: 20))
+        app.showGamePanel()
+        let three = app.buttons["inning.3"]
+        XCTAssertTrue(three.waitForExistence(timeout: 5))
+        three.tap()
+        XCTAssertEqual(three.value as? String, "top", "first tap: top of the 3rd")
+        XCTAssertEqual(app.buttons["inning.2"].value as? String, "full")
+        XCTAssertEqual(app.buttons["inning.4"].value as? String, "empty")
+        three.tap()
+        XCTAssertEqual(three.value as? String, "bottom", "second tap: bottom of the 3rd")
+        app.buttons["inning.4"].tap()
+        XCTAssertEqual(app.buttons["inning.4"].value as? String, "top", "the next inning starts at the top")
+    }
+}

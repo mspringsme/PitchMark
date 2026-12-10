@@ -89,6 +89,10 @@ struct TeamRosterView: View {
     /// Which players are this viewer's own kids - My Kid, the ♡ on each
     /// roster row (2026-12-06; was a separate My Players row and sheet).
     @ObservedObject private var myPlayersStore = MyPlayersStore.shared
+    /// My Teams / Opponents (2026-12-09): an opponent's coach-only sections
+    /// are grayed.
+    @ObservedObject private var teamSides = TeamSidesStore.shared
+    @State private var isAddingQuickLineup = false
     /// The one-time "what My Kid does" note, after the first ♡.
     @AppStorage("myKid.explained") private var myKidExplained = false
     @State private var myKidJustMarked: TeamPlayer? = nil
@@ -125,6 +129,34 @@ struct TeamRosterView: View {
     /// own membership (stale/leftover from earlier testing), which made a
     /// team you own and could otherwise fully manage look read-only with no
     /// way to edit or delete it.
+    /// An opponent you made: schedule, sponsors, cards, members and
+    /// followers are for your own teams (QuickLineup.swift).
+    private var coachOnlyLocked: Bool {
+        guard let id = selection.team.id else { return false }
+        if let forced = Self.uiTestOpponent { return forced }
+        return TeamScreenRules.coachOnlyLocked(isOwner: isTeamOwner, side: teamSides.side(of: id, games: myGames))
+    }
+
+    /// `-UITestRosterOpponent YES/NO` for UI tests (no sign-in, no games).
+    static var uiTestOpponent: Bool? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-UITestRosterOpponent"), i + 1 < args.count else { return nil }
+        return args[i + 1] == "YES"
+    }
+
+    private var quickLineupJerseys: [String] {
+        QuickLineup.missing(existingJerseys: activePlayers.map(\.jerseyNumber))
+    }
+
+    private func addQuickLineup() {
+        guard let teamId = selection.team.id, !quickLineupJerseys.isEmpty else { return }
+        isAddingQuickLineup = true
+        authManager.addQuickLineup(teamId: teamId, jerseys: quickLineupJerseys) { _ in
+            isAddingQuickLineup = false
+            reloadEverything()
+        }
+    }
+
     private var isTeamOwner: Bool {
         guard let uid = authManager.user?.uid else { return false }
         return selection.team.createdByUid == uid
@@ -243,8 +275,22 @@ struct TeamRosterView: View {
                                 .font(.caption)
                                 .foregroundStyle(.red)
                         }
+
+                        // Number-only batters #1-#9 in one tap (2026-12-09).
+                        Button {
+                            addQuickLineup()
+                        } label: {
+                            HStack {
+                                Label("Quick lineup: #1–#9", systemImage: "list.number")
+                                if isAddingQuickLineup { Spacer(); ProgressView() }
+                            }
+                        }
+                        .disabled(quickLineupJerseys.isEmpty || isAddingQuickLineup)
+                        .accessibilityIdentifier("roster.quickLineup")
                     } header: {
                         Text("Add Player")
+                    } footer: {
+                        Text("Quick lineup adds number-only players #1 through #9, skipping numbers already on the roster.")
                     }
                 }
                 Section {
@@ -270,7 +316,10 @@ struct TeamRosterView: View {
                     } label: {
                         Label("Team Schedule", systemImage: "calendar")
                     }
+                    .disabled(coachOnlyLocked)
                     .accessibilityIdentifier("team.schedule")
+                } footer: {
+                    if coachOnlyLocked { coachOnlyNote }
                 }
 
                 if let joinedSource {
@@ -282,16 +331,20 @@ struct TeamRosterView: View {
                                            pitcherNames: rosterPitcherNames, isLoading: isLoadingJoinedGames)
                 }
 
-                TeamSponsorSection(team: selection.team, isTeamOwner: isTeamOwner, presentation: rosterExtras)
+                Group {
+                    TeamSponsorSection(team: selection.team, isTeamOwner: isTeamOwner, presentation: rosterExtras)
 
-                TeamTradingCardsSection(team: selection.team, presentation: rosterExtras)
+                    TeamTradingCardsSection(team: selection.team, presentation: rosterExtras)
 
-                if isTeamOwner {
-                    TeamMembersSection(model: teamMembers)
-                    if let teamId = selection.team.id {
-                        TeamFollowersSection(teamId: teamId, teamName: selection.team.name, members: teamMembers)
+                    if isTeamOwner {
+                        TeamMembersSection(model: teamMembers)
+                        if let teamId = selection.team.id {
+                            TeamFollowersSection(teamId: teamId, teamName: selection.team.name, members: teamMembers)
+                        }
                     }
                 }
+                .disabled(coachOnlyLocked)
+                .opacity(coachOnlyLocked ? 0.45 : 1)
 
             }
             .navigationTitle(teamName)
@@ -583,6 +636,13 @@ struct TeamRosterView: View {
         myPlayersStore.ids(teamId: selection.team.id).contains(player.id ?? "")
     }
 
+    private var coachOnlyNote: some View {
+        Label("Schedule, sponsors, trading cards, members and followers are for your own teams. Move this team to My Teams (long press it on Home) to use them.",
+              systemImage: "lock")
+            .font(.caption)
+            .accessibilityIdentifier("team.coachOnlyNote")
+    }
+
     /// The ♡ at the front of a roster row: marks this player as yours.
     @ViewBuilder
     private func myKidHeart(_ player: TeamPlayer) -> some View {
@@ -597,6 +657,8 @@ struct TeamRosterView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
+        .disabled(coachOnlyLocked)
+        .opacity(coachOnlyLocked ? 0.35 : 1)
         .accessibilityLabel(on ? "\(player.name) is My Kid" : "Mark \(player.name) as My Kid")
         .accessibilityValue(on ? "on" : "off")
         .accessibilityIdentifier("roster.myKid.\(player.name)")

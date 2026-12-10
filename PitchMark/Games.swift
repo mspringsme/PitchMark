@@ -162,6 +162,9 @@ struct Game: Identifiable, Codable {
     var hits: Int = 0
     var walks: Int = 0
     var inning: Int = 1
+    /// Bottom of the inning (2026-12-09). Optional: older games have none
+    /// (top).
+    var inningBottom: Bool? = nil
     var us: Int = 0
     var them: Int = 0
     var progressUpdatedAt: Date? = nil

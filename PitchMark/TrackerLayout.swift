@@ -330,3 +330,21 @@ struct FieldersPresenter: ViewModifier {
         }
     }
 }
+
+/// The inning circles' taps (2026-12-09, user): a new inning's circle goes
+/// to its top (top half filled); tapping the current inning's circle again
+/// goes to the bottom (bottom half filled), and again back to the top. Only
+/// innings already played are filled all the way.
+enum InningHalfTap {
+    enum Fill: Equatable { case empty, top, bottom, full }
+
+    static func tap(circle: Int, inning: Int, bottom: Bool) -> (inning: Int, bottom: Bool) {
+        circle == inning ? (inning, !bottom) : (circle, false)
+    }
+
+    static func fill(circle: Int, inning: Int, bottom: Bool) -> Fill {
+        if circle < inning { return .full }
+        if circle > inning { return .empty }
+        return bottom ? .bottom : .top
+    }
+}

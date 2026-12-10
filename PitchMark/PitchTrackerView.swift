@@ -2360,6 +2360,7 @@ struct PitchTrackerView: View {
             games[idx].balls = balls
             games[idx].strikes = strikes
             games[idx].inning = inning
+            games[idx].inningBottom = ui.inningBottom
             games[idx].hits = hits
             games[idx].walks = walks
             games[idx].us = us
@@ -2409,7 +2410,8 @@ struct PitchTrackerView: View {
             let game = merged[idx]
             let result = LiveProgressSync.mergeReloadedGame(
                 game: ScoreboardValues(balls: game.balls, strikes: game.strikes, inning: game.inning,
-                                       hits: game.hits, walks: game.walks, us: game.us, them: game.them),
+                                       hits: game.hits, walks: game.walks, us: game.us, them: game.them,
+                                       inningBottom: game.inningBottom ?? false),
                 gameStamp: game.progressUpdatedAt,
                 local: liveProgressFields.board,
                 localStamp: lastLocalProgressUpdate,
@@ -2419,6 +2421,7 @@ struct PitchTrackerView: View {
             merged[idx].balls = result.game.balls
             merged[idx].strikes = result.game.strikes
             merged[idx].inning = result.game.inning
+            merged[idx].inningBottom = result.game.inningBottom
             merged[idx].hits = result.game.hits
             merged[idx].walks = result.game.walks
             merged[idx].us = result.game.us
@@ -2446,7 +2449,8 @@ struct PitchTrackerView: View {
         get {
             LiveProgressFields(
                 board: ScoreboardValues(balls: balls, strikes: strikes, inning: inning,
-                                        hits: hits, walks: walks, us: us, them: them),
+                                        hits: hits, walks: walks, us: us, them: them,
+                                        inningBottom: ui.inningBottom),
                 outs: outs,
                 bases: bases
             )
@@ -2455,6 +2459,7 @@ struct PitchTrackerView: View {
             balls = newValue.board.balls
             strikes = newValue.board.strikes
             inning = newValue.board.inning
+            if ui.inningBottom != newValue.board.inningBottom { ui.inningBottom = newValue.board.inningBottom }
             hits = newValue.board.hits
             walks = newValue.board.walks
             us = newValue.board.us
@@ -2537,6 +2542,7 @@ struct PitchTrackerView: View {
             ownerUserId: owner,
             gameId: gid,
             inning: inning,
+            inningBottom: ui.inningBottom,
             hits: hits,
             walks: walks,
             balls: balls,
@@ -2550,6 +2556,7 @@ struct PitchTrackerView: View {
             games[idx].balls = balls
             games[idx].strikes = strikes
             games[idx].inning = inning
+            games[idx].inningBottom = ui.inningBottom
             games[idx].hits = hits
             games[idx].walks = walks
             games[idx].us = us
@@ -2776,7 +2783,7 @@ struct PitchTrackerView: View {
         if let pid = selectedPitcherId,
            !pitcherBelongs(pid, to: side) {
             selectedPitcherId = nil
-            persistSelectedPitcherId(nil)
+            persistSelectedPitcherId(nil, change: .offSide)
         }
         guard selectedPitcherId == nil else { return }
         if let pid = remembered,
@@ -3933,7 +3940,8 @@ struct PitchTrackerView: View {
         selectedBatterJersey = cell.jerseyNumber
     }
 
-    private func persistSelectedPitcherId(_ id: String?) {
+    private func persistSelectedPitcherId(_ id: String?,
+                                          change: TrackerSelectionMemory.PitcherChange = .picked) {
         let defaults = UserDefaults.standard
         if let id {
             defaults.set(id, forKey: DefaultsKeys.lastPitcherId)
@@ -3943,7 +3951,7 @@ struct PitchTrackerView: View {
 
         if let gameId = selectedGameId, !gameId.isEmpty {
             let side = activeSide
-            TrackerSelectionMemory.update(gameId: gameId) { $0.setPitcher(id, for: side) }
+            TrackerSelectionMemory.update(gameId: gameId) { $0.notePitcherOnButton(id, side: side, change: change) }
             var map = defaults.dictionary(forKey: DefaultsKeys.lastPitcherByGameId) as? [String: String] ?? [:]
             if let id {
                 map[gameId] = id
@@ -4621,6 +4629,7 @@ struct PitchTrackerView: View {
             balls = cached.balls
             strikes = cached.strikes
             inning = cached.inning
+            ui.inningBottom = cached.inningBottom ?? false
             hits = cached.hits
             walks = cached.walks
             us = cached.us
@@ -4787,6 +4796,19 @@ struct PitchTrackerView: View {
         default:
             break
         }
+    }
+
+    /// Top / bottom of the inning (2026-12-09): rides the normal progress
+    /// publish - the room's `inningBottom` and the game's, owner only.
+    private var inningBottomBinding: Binding<Bool> {
+        Binding(
+            get: { ui.inningBottom },
+            set: { newValue in
+                guard ui.inningBottom != newValue else { return }
+                ui.inningBottom = newValue
+                markLocalProgressChange()
+            }
+        )
     }
 
     private var inningBinding: Binding<Int> {
@@ -6440,6 +6462,7 @@ struct PitchTrackerView: View {
                 }
             },
             inning: inningBinding,
+            inningBottom: inningBottomBinding,
             us: usBinding,
             them: themBinding,
             selectedGameId: $ui.selectedGameId,
@@ -7730,6 +7753,46 @@ struct PitchTrackerView: View {
         )
     }
 
+    /// The opponent's column, with none of its own players in the game or on
+    /// its bench: offer #1-#9 (QuickLineup.swift, 2026-12-09). Bare numbers
+    /// shown in the column don't count - they aren't on the team.
+    private func offersQuickLineup(teamId: String?, cells: [JerseyCell], bench: [LineupBenchPlayer]) -> Bool {
+        guard isGame, isOwnerForActiveGame, let teamId, !teamId.isEmpty,
+              teamId == activeGameForBatterSetup?.awayTeamId else { return false }
+        return cells.isEmpty && bench.isEmpty
+    }
+
+    /// Adds #1-#9 to the opponent's roster and puts them in this game's
+    /// batting order.
+    private func fillQuickLineup() {
+        guard let gid = selectedGameId, let teamId = games.first(where: { $0.id == gid })?.awayTeamId,
+              !teamId.isEmpty else { return }
+        let jerseys = QuickLineup.missing(existingJerseys: awayRoster.map(\.jerseyNumber))
+        guard !jerseys.isEmpty else { return }
+        if isDemoMode {
+            // UI tests: the same lineup, in memory (nobody signed in).
+            let made = jerseys.map {
+                TeamPlayer(id: "demo-q-\($0)", name: JoinedTracking.quickPlayerName($0), jerseyNumber: $0,
+                           pitcherId: "demo-qp-\($0)", playerId: nil, hitterId: "demo-qh-\($0)", positions: nil,
+                           createdByUid: Self.demoUserId, createdAt: Date())
+            }
+            awayRoster += made
+            awayPitcherIds.formUnion(made.compactMap(\.pitcherId))
+            addJerseyCellsForRosterPlayers(made.map { ($0.jerseyNumber ?? "", $0.hitterId) }, selectFirst: false)
+            return
+        }
+        authManager.addQuickLineup(teamId: teamId, jerseys: jerseys) { made in
+            self.awayRoster += made.filter { player in !self.awayRoster.contains { $0.id == player.id } }
+            self.loadAwayPitcherIds(awayTeamId: teamId)
+            let inGame = Set(self.hitterIdByJerseyCellId.values)
+            self.addJerseyCellsForRosterPlayers(
+                made.filter { $0.hitterId != nil && !inGame.contains($0.hitterId ?? "") }
+                    .map { (self.lineupDisplayNumber(for: $0), $0.hitterId) },
+                selectFirst: false)
+            self.refreshAwayRoster(awayTeamId: teamId)
+        }
+    }
+
     private var lineupGroupsForDetail: [LineupBatterGroup] {
         let battingRoster = activeSide == .home ? awayRoster : homeRoster
         let pitchingRoster = activeSide == .home ? homeRoster : awayRoster
@@ -7775,7 +7838,11 @@ struct PitchTrackerView: View {
                     isBatting: true,
                     cells: battingRow,
                     bench: battingBench,
-                    archivedNames: battingArchived
+                    archivedNames: battingArchived,
+                    // Its own players only: a bare number joins this column
+                    // but isn't on the team.
+                    offersQuickLineup: offersQuickLineup(teamId: currentBattingTeamId,
+                                                         cells: batting, bench: battingBench)
                 )
             )
         }
@@ -7790,7 +7857,9 @@ struct PitchTrackerView: View {
                     isBatting: false,
                     cells: fielding,
                     bench: fieldingBench,
-                    archivedNames: fieldingArchived
+                    archivedNames: fieldingArchived,
+                    offersQuickLineup: offersQuickLineup(teamId: currentPitchingTeamId,
+                                                         cells: fielding, bench: fieldingBench)
                 )
             )
         }
@@ -12672,7 +12741,7 @@ struct PitchTrackerView: View {
                 let stillValid = pitcherBelongs(pid, to: newSide)
                 if !stillValid {
                     selectedPitcherId = nil
-                    persistSelectedPitcherId(nil)
+                    persistSelectedPitcherId(nil, change: .offSide)
                 }
                 // The At Bat scroll is now side-scoped (visibleJerseyCells)
                 // - if the batter selected on the old side isn't linked to
@@ -12974,7 +13043,8 @@ struct PitchTrackerView: View {
                     notBattingBatterIds: LineupFieldPositions.notBatting(activeGameForBatterSetup?.fieldPositionByBatterId),
                     onNotBattingChanged: (isGame && (isOwnerForActiveGame || activeLiveId != nil))
                         ? { ids in saveNotBatting(ids) }
-                        : nil
+                        : nil,
+                    onQuickLineup: { _ in fillQuickLineup() }
                 )
                 .modifier(LineupPlayerSheets(
                     editTarget: $ui.lineupEditTarget,
@@ -13552,7 +13622,8 @@ private struct StatStepper: View {
 /// fill-as-you-go pattern but with the number visible inside each circle.
 private struct InningCircle: View {
     let number: Int
-    let isFilled: Bool
+    /// Played innings full; the current one's top or bottom half.
+    let fill: InningHalfTap.Fill
     let action: () -> Void
 
     var body: some View {
@@ -13560,12 +13631,32 @@ private struct InningCircle: View {
             Text("\(number)")
                 .font(.system(size: 13, weight: .bold))
                 .monospacedDigit()
-                .foregroundStyle(isFilled ? Color.white : Color.black)
+                .foregroundStyle(fill == .full ? Color.white : Color.black)
                 .frame(width: 26, height: 26)
-                .background(isFilled ? Color.accentColor : Color(.systemGray5))
+                .background(
+                    ZStack(alignment: fill == .bottom ? .bottom : .top) {
+                        Color(.systemGray5)
+                        if fill == .full {
+                            Color.accentColor
+                        } else if fill == .top || fill == .bottom {
+                            Color.accentColor.frame(height: 13)
+                        }
+                    }
+                )
                 .clipShape(Circle())
+                .overlay(Circle().stroke(Color.accentColor,
+                                         lineWidth: fill == .top || fill == .bottom ? 1.5 : 0))
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("inning.\(number)")
+        .accessibilityValue({
+            switch fill {
+            case .top: return "top"
+            case .bottom: return "bottom"
+            case .full: return "full"
+            case .empty: return "empty"
+            }
+        }())
     }
 }
 
@@ -13921,6 +14012,7 @@ private struct ProgressGameView: View {
     let showOutsFlash: Bool
     let onOutsTapIndex: (Int) -> Void
     @Binding var inning: Int
+    @Binding var inningBottom: Bool
     @Binding var us: Int
     @Binding var them: Int
     @Binding var selectedGameId: String?
@@ -13942,16 +14034,22 @@ private struct ProgressGameView: View {
     @ViewBuilder
     private func inningCircles(_ numbers: [Int], withAdd: Bool) -> some View {
         ForEach(numbers, id: \.self) { number in
-            InningCircle(number: number, isFilled: inning >= number) {
+            InningCircle(number: number,
+                         fill: InningHalfTap.fill(circle: number, inning: inning, bottom: inningBottom)) {
                 let generator = UIImpactFeedbackGenerator(style: .light)
                 generator.impactOccurred()
-                inning = number
+                // A new inning starts at the top; the current one's circle
+                // goes top -> bottom -> top (2026-12-09, user).
+                let next = InningHalfTap.tap(circle: number, inning: inning, bottom: inningBottom)
+                if next.inning != inning { inning = next.inning }
+                inningBottom = next.bottom
             }
         }
         if withAdd {
             InningAddCircle {
                 let generator = UIImpactFeedbackGenerator(style: .light)
                 generator.impactOccurred()
+                inningBottom = false
                 inning = max(inning, 7) + 1
             }
         }

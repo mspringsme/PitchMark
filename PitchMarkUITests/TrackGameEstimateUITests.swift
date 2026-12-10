@@ -148,7 +148,10 @@ final class TrackGameEstimateUITests: XCTestCase {
 
         _ = cardTexts()
         let runner = app.descendants(matching: .any)["runnerCard"].firstMatch
-        let pitch = app.staticTexts["Ball"].firstMatch
+        // The card's "Ball" - not the result word under the small zones
+        // (ZoneFooter, 2026-12-09), which says Ball too.
+        let pitch = app.staticTexts.matching(NSPredicate(
+            format: "label == 'Ball' AND NOT (identifier BEGINSWITH 'recent.')")).firstMatch
         XCTAssertTrue(runner.waitForExistence(timeout: 5))
         XCTAssertTrue(pitch.waitForExistence(timeout: 5))
         XCTAssertLessThan(pitch.frame.minY, runner.frame.minY, "newest first: the pitch above the steal")

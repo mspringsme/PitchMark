@@ -2352,6 +2352,7 @@ extension AuthManager {
         ownerUserId: String?,
         gameId: String,
         inning: Int? = nil,
+        inningBottom: Bool? = nil,
         hits: Int? = nil,
         walks: Int? = nil,
         balls: Int? = nil,
@@ -2364,6 +2365,7 @@ extension AuthManager {
         // Set once by the tracker (LastLive.swift); never overwritten here.
         if let startedAt { data["startedAt"] = Timestamp(date: startedAt) }
         if let inning = inning { data["inning"] = inning }
+        if let inningBottom { data["inningBottom"] = inningBottom }
         if let hits = hits { data["hits"] = hits }
         if let walks = walks { data["walks"] = walks }
         if let balls = balls { data["balls"] = balls }

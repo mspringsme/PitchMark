@@ -460,6 +460,16 @@ live listener is what acts on it. The "End Live Session" button deliberately doe
 silently undoing a destructive action. Re-inviting has its own path:
 `CodeShareSheet`'s Generate button calls `createLiveGameAndJoinCode` directly.
 
+**Top / bottom of the inning syncs (2026-12-09)** -
+`ScoreboardValues.inningBottom`: in the room's progress (`inningBottom`),
+on the game (`Game.inningBottom`, optional - older games are the top) and
+in `LocalProgressSnapshot`. An older build's snapshot carries none and
+keeps ours. Set only through `inningBottomBinding` (which calls
+`markLocalProgressChange`). The inning circles: a new inning's circle =
+its top (top half filled), the current one's circle toggles bottom (bottom
+half filled) / top (`InningHalfTap`); only innings already played are
+filled all the way. Changing halves never switches the pitching side.
+
 **`outs` syncs through the live room only.** `Game` has no `outs` column and one
 was not added — outs are inning-scoped. But because `outs` rides in the published
 progress snapshot it must also stay in `LocalProgressSnapshot`, or a relaunched
@@ -1582,11 +1592,30 @@ tracker's own type is at the stack limit) and the width math (tested).
 - **The game clock counts DOWN from a time limit** (`GameClock`,
   default 1:30, the last limit used is the next default). Tap it: ± 1 / 5
   minutes, Started at (the umpire's start time), the limit, Pause /
-  Resume, Reset. Per game, on this phone only (`GameClockStore`, user's
+  Resume, Reset; the editor says "left", then "over" once time is up.
+  Per game, on this phone only (`GameClockStore`, user's
   call: no sync). It never starts by itself.
 - **A new batter flashes the selected batter-side button**
   (`BatterSideOverlay.flashCount`, `ui.batterFlashCount` from
   `selectedBatterId`).
+
+## Opponent teams, quick lineup, pitcher memory (2026-12-09)
+
+- **An opponent's team screen grays the coach-only sections**
+  (`TeamScreenRules.coachOnlyLocked`, QuickLineup.swift): Team Schedule,
+  Sponsors, Trading Cards, Members, Followers and the ♡ hearts, with a
+  note; "opponent" is Home's My Teams / Opponents (`TeamSidesStore`).
+  Moving the team to My Teams opens them. `-UITestRosterOpponent YES/NO`.
+- **Quick lineup #1-#9 for a team that already exists**
+  (`QuickLineup.missing`, `AuthManager.addQuickLineup`): the roster's Add
+  Player section, and the game lineup sheet's opponent column when none of
+  that team's own players are in the game or on its bench (bare numbers
+  in the column don't count) - adds number-only players and puts them in
+  the batting order (`fillQuickLineup`).
+- **Taking the other team's pitcher off the button never erases a side's
+  remembered pitcher** (`TrackerSelectionMemory.notePitcherOnButton`,
+  `.offSide`). It used to save "nobody", and when the restore ran before
+  the rosters loaded the opponent's pitcher was forgotten for good.
 
 ## Heat map and Send Clips fixes (2026-12-08)
 

@@ -287,6 +287,12 @@ struct GameClock: Codable, Equatable {
         pausedRemaining = nil
     }
 
+    /// The editor's headline: "48:30 left", or "2:10 over" once time is up
+    /// (2026-12-09, user).
+    static func editorText(_ remaining: TimeInterval) -> String {
+        remaining < 0 ? String(text(remaining).dropFirst()) + " over" : text(remaining) + " left"
+    }
+
     /// A limit: "1:30", "45 min".
     static func limitText(_ seconds: TimeInterval) -> String {
         let minutes = Int(seconds / 60)
@@ -403,7 +409,7 @@ struct GameClockEditor: View {
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
             let now = timeline.date
             VStack(spacing: 12) {
-                Text(clock.remaining(at: now).map { GameClock.text($0) + " left" } ?? "Not started")
+                Text(clock.remaining(at: now).map(GameClock.editorText) ?? "Not started")
                     .font(.title2.weight(.bold))
                     .monospacedDigit()
                     .accessibilityIdentifier("gameClock.left")

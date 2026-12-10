@@ -36,6 +36,10 @@ struct ScoreboardValues: Equatable, Codable {
     var walks: Int = 0
     var us: Int = 0
     var them: Int = 0
+    /// The bottom of the inning (2026-12-09): the inning circle's second
+    /// tap. Saved on the game (`Game.inningBottom`) and in the room
+    /// (`inningBottom`); older builds don't send it, so it keeps ours.
+    var inningBottom: Bool = false
 
     /// A brand-new game's board.
     var isFreshGame: Bool { self == ScoreboardValues() }
@@ -54,6 +58,7 @@ struct LiveProgressFields: Equatable {
             "balls": board.balls,
             "strikes": board.strikes,
             "inning": board.inning,
+            "inningBottom": board.inningBottom,
             "hits": board.hits,
             "walks": board.walks,
             "us": board.us,
@@ -71,6 +76,7 @@ struct LiveProgressFields: Equatable {
         next.board.balls = data["balls"] as? Int ?? board.balls
         next.board.strikes = data["strikes"] as? Int ?? board.strikes
         next.board.inning = data["inning"] as? Int ?? board.inning
+        next.board.inningBottom = data["inningBottom"] as? Bool ?? board.inningBottom
         next.board.hits = data["hits"] as? Int ?? board.hits
         next.board.walks = data["walks"] as? Int ?? board.walks
         next.board.us = data["us"] as? Int ?? board.us
@@ -105,6 +111,8 @@ struct LocalProgressSnapshot: Codable, Equatable {
     /// the other device's real state.
     let outs: Int?
     let bases: BaseOccupancy?
+    /// Top / bottom (2026-12-09); nil in snapshots written before.
+    let inningBottom: Bool?
 
     init(fields: LiveProgressFields, updatedAt: TimeInterval, progressRevision: Int) {
         balls = fields.board.balls
@@ -118,6 +126,7 @@ struct LocalProgressSnapshot: Codable, Equatable {
         self.progressRevision = progressRevision
         outs = fields.outs
         bases = fields.bases
+        inningBottom = fields.board.inningBottom
     }
 
     /// What a relaunch puts back. There is deliberately no revision in it.
@@ -125,7 +134,8 @@ struct LocalProgressSnapshot: Codable, Equatable {
     /// they were stored.
     func restored(over current: LiveProgressFields) -> (fields: LiveProgressFields, changedAt: Date) {
         let board = ScoreboardValues(balls: balls, strikes: strikes, inning: inning,
-                                     hits: hits, walks: walks, us: us, them: them)
+                                     hits: hits, walks: walks, us: us, them: them,
+                                     inningBottom: inningBottom ?? current.board.inningBottom)
         return (LiveProgressFields(board: board, outs: outs ?? current.outs, bases: bases ?? current.bases),
                 Date(timeIntervalSince1970: updatedAt))
     }
