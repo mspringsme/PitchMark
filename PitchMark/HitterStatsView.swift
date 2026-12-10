@@ -67,6 +67,10 @@ struct HitterStatsView: View {
     @State private var dateFilter: DateRangeFilter = .all
     @State private var selectedTeamIds: Set<String> = []
     @State private var showsFocusGameOnly = true
+    /// The heat map's game (2026-12-10): a game id, or nil for all games in
+    /// range. Starts on the current game, else the most recent.
+    @State private var heatmapGameId: String? = nil
+    @State private var heatmapGameChosen = false
 
     private var isFocusedOnGame: Bool {
         focusGameId != nil && showsFocusGameOnly
@@ -174,9 +178,11 @@ struct HitterStatsView: View {
                             .foregroundStyle(.secondary)
                             .padding(.horizontal)
                     } else {
-                        statLineGrid(statLine)
+                        statLineTable(statLine)
                             .padding(.horizontal)
-                        StrikeZoneHeatmapView(events: filteredEvents)
+                        heatmapGamePicker
+                            .padding(.horizontal)
+                        StrikeZoneHeatmapView(events: heatmapEvents)
                             .padding(.horizontal)
                     }
 
@@ -201,6 +207,103 @@ struct HitterStatsView: View {
             .onAppear {
                 loadEvents()
                 loadFieldingEvents()
+            }
+        }
+    }
+
+    // MARK: Heat map, game by game
+
+    /// The heat map's pitches: every game of this batter's (not only the
+    /// This Game view), cut to the picked game.
+    private var heatmapSource: [PitchEvent] {
+        StatsEventFilter(focusGameId: nil, excludedGameIds: excludedGameIds, dateRange: nil, teamGameIds: nil)
+            .pitches(allEvents)
+    }
+
+    private var heatmapGames: [Game] {
+        BatterTools.heatmapGames(eventGameIds: heatmapSource.map(\.gameId), games: games)
+    }
+
+    private var heatmapEvents: [PitchEvent] {
+        let chosen = heatmapGameChosen ? heatmapGameId
+            : BatterTools.defaultHeatmapGame(focusGameId: focusGameId, games: heatmapGames)
+        guard let chosen else { return heatmapGameChosen ? heatmapSource : filteredEvents }
+        return heatmapSource.filter { $0.gameId == chosen }
+    }
+
+    @ViewBuilder
+    private var heatmapGamePicker: some View {
+        let options = heatmapGames
+        if !options.isEmpty {
+            let current = heatmapGameChosen ? heatmapGameId
+                : BatterTools.defaultHeatmapGame(focusGameId: focusGameId, games: options)
+            HStack {
+                Text("Heat map").font(.subheadline.weight(.semibold))
+                Spacer()
+                Picker("Game", selection: Binding<String>(
+                    get: { current ?? "all" },
+                    set: { value in
+                        heatmapGameChosen = true
+                        heatmapGameId = value == "all" ? nil : value
+                    }
+                )) {
+                    Text("All games").tag("all")
+                    ForEach(options, id: \.id) { game in
+                        Text(gameLabel(game)).tag(game.id ?? "")
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("hitter.heatmapGame")
+            }
+        }
+    }
+
+    private func gameLabel(_ game: Game) -> String {
+        let date = game.date.formatted(.dateTime.month(.abbreviated).day())
+        let opponent = game.opponent.trimmingCharacters(in: .whitespaces)
+        return opponent.isEmpty ? date : "\(date) · \(opponent)"
+    }
+
+    // MARK: The stat line as a table (2026-12-10, was a grid)
+
+    private func statLineTable(_ line: HittingStatLine) -> some View {
+        let rows: [(String, String, Bool)] = [
+            ("AVG", HittingStatLine.formatRate(line.average), true),
+            ("OBP", HittingStatLine.formatRate(line.onBase), true),
+            ("SLG", HittingStatLine.formatRate(line.slugging), true),
+            ("PA", "\(line.plateAppearances)", false), ("AB", "\(line.atBats)", false),
+            ("R", "\(line.runs)", false), ("H", "\(line.hits)", false),
+            ("1B", "\(line.singles)", false), ("2B", "\(line.doubles)", false),
+            ("3B", "\(line.triples)", false), ("HR", "\(line.homeRuns)", false),
+            ("RBI", "\(line.runsBattedIn)", false), ("BB", "\(line.walks)", false),
+            ("HBP", "\(line.hitByPitch)", false), ("K", "\(line.strikeouts)", false),
+            ("ROE", "\(line.reachedOnError)", false), ("SB", "\(line.stolenBases)", false),
+            ("CS", "\(line.caughtStealing)", false), ("PO", "\(line.pickedOff)", false)
+        ]
+        return VStack(alignment: .leading, spacing: 8) {
+            VStack(spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                    HStack {
+                        Text(row.0)
+                            .font(row.2 ? .body.weight(.semibold) : .body)
+                        Spacer()
+                        Text(row.1)
+                            .font(row.2 ? .body.weight(.bold) : .body)
+                            .monospacedDigit()
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("hitter.row.\(row.0)")
+                    if index < rows.count - 1 { Divider().padding(.leading, 12) }
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.secondarySystemBackground)))
+            if line.unspecifiedHits > 0 {
+                Text("SLG needs every hit marked 1B, 2B, 3B or HR - \(line.unspecifiedHits) \(line.unspecifiedHits == 1 ? "was" : "were") saved as just \"Hit\".")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

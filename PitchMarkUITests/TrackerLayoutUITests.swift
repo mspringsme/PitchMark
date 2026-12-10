@@ -40,8 +40,13 @@ final class TrackerLayoutUITests: XCTestCase {
         XCTAssertTrue(save.waitForNonExistence(timeout: 8), "saved")
     }
 
-    func testEverythingFitsAboveTheTabBar() {
+    func testEverythingFitsAboveTheTabBar() throws {
         launch()
+        // A phone too short for the game screen scrolls instead
+        // (ShortPhoneUITests, 2026-12-10).
+        if app.scrollViews["tracker.scroll"].exists {
+            throw XCTSkip("This phone scrolls the game screen")
+        }
         let window = app.windows.firstMatch.frame
         let tabTop = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY
             : app.buttons["Home"].firstMatch.frame.minY
@@ -87,6 +92,8 @@ final class TrackerLayoutUITests: XCTestCase {
         let texts = app.buttons.matching(identifier: "atBat.21")
         XCTAssertTrue(texts.firstMatch.waitForExistence(timeout: 20))
         let parts = texts.allElementsBoundByIndex.sorted { $0.frame.minY < $1.frame.minY }
+            // The average / game-record line on top (2026-12-10) is its own test.
+            .filter { $0.label != "NA" && !$0.label.contains("-") && !$0.label.hasPrefix(".") }
         XCTAssertEqual(parts.map(\.label), ["21", "21"], "the number, then the last name under it")
         if parts.count == 2 {
             XCTAssertGreaterThan(parts[1].frame.minY, parts[0].frame.minY, "the name sits under the number")

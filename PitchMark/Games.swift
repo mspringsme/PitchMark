@@ -28,9 +28,30 @@ struct JerseyCellView: View {
     /// under the number, in a wider button. The number keeps its size.
     var lastName: String? = nil
     var size: CGSize = CGSize(width: 40, height: 40)
+    /// The at-bat column's badges (2026-12-10): season average top-left,
+    /// this game's H-AB top-right. Nil = none (Display, other lists).
+    var topLeft: String? = nil
+    var topRight: String? = nil
 
     var body: some View {
         VStack(spacing: 0) {
+            if topLeft != nil || topRight != nil {
+                HStack(spacing: 0) {
+                    Text(topLeft ?? "")
+                        .accessibilityIdentifier("batter.avg")
+                    Spacer(minLength: 2)
+                    Text(topRight ?? "")
+                        .accessibilityIdentifier("batter.game")
+                }
+                .font(.system(size: 9, weight: .bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .opacity(0.75)
+                .padding(.horizontal, 4)
+                .padding(.top, 2)
+            }
+            Spacer(minLength: 0)
             Text(cell.jerseyNumber)
                 .font(.headline)
             if let lastName {
@@ -40,6 +61,7 @@ struct JerseyCellView: View {
                     .minimumScaleFactor(0.7)
                     .padding(.horizontal, 2)
             }
+            Spacer(minLength: 0)
         }
             .frame(width: size.width, height: size.height)
             .background(Color.clear)

@@ -53,6 +53,15 @@ enum SideScope {
 enum PitcherPositionRule {
     static let position = "P"
 
+    /// Picking a pitcher puts them at P (2026-12-10, user) - the other way
+    /// round from putting a player at P. The new map, or nil when they
+    /// aren't in this team's lineup or are already at P. The team's old P
+    /// loses it (one per position per team).
+    static func placingPitcher(cellId: UUID?, positions: [UUID: String], teamCellIds: Set<UUID>) -> [UUID: String]? {
+        guard let cellId, teamCellIds.contains(cellId), positions[cellId] != position else { return nil }
+        return LineupFieldPositions.assign(position, to: cellId, in: positions, teamCellIds: teamCellIds)
+    }
+
     static func newPitcherCells(old: [UUID: String], new: [UUID: String]) -> [UUID] {
         new.filter { $0.value == position && old[$0.key] != position }.map(\.key).sorted { $0.uuidString < $1.uuidString }
     }

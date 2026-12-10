@@ -19,6 +19,9 @@ import SwiftUI
 
 /// Widths and heights, plain so they can be tested per device.
 enum TrackerLayout {
+    /// The least height the game screen fits in (the iPhone 16e's, the
+    /// smallest that fits); shorter phones scroll (FitOrScroll).
+    static let minimumGameHeight: CGFloat = 714
     /// The at-bat column (was 60; it now holds the pitcher too).
     static let leftColumnWidth: CGFloat = 84
     static let gap: CGFloat = 8
@@ -26,7 +29,8 @@ enum TrackerLayout {
 
     /// A batter button in the at-bat column: wider than the old 40 x 40 so
     /// the last name fits under the number.
-    static let batterButtonSize = CGSize(width: 64, height: 46)
+    /// Taller for the average / game-record line on top (2026-12-10).
+    static let batterButtonSize = CGSize(width: 64, height: 60)
 
     /// The last word of a player's name ("Kenzie Smith" -> "Smith"; a
     /// one-word name is itself). None for a number-only player ("#12") or
@@ -346,5 +350,36 @@ enum InningHalfTap {
         if circle < inning { return .full }
         if circle > inning { return .empty }
         return bottom ? .bottom : .top
+    }
+}
+
+/// The game screen fits one screen and never scrolls - unless the phone is
+/// too short for it (an iPhone SE), where it scrolls instead of hiding
+/// controls under the tab bar (2026-12-10, user). Taller phones lay out
+/// exactly as before: the content gets the whole height.
+struct FitOrScroll<Content: View>: View {
+    let minHeight: CGFloat
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        GeometryReader { geo in
+            Group {
+                if geo.size.height >= minHeight {
+                    content.frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                } else {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        content.frame(width: geo.size.width, height: minHeight, alignment: .top)
+                    }
+                    .accessibilityIdentifier("tracker.scroll")
+                }
+            }
+            // The height the layout gets, for UI tests.
+            .overlay(alignment: .topLeading) {
+                Color.clear.frame(width: 1, height: 1)
+                    .accessibilityElement()
+                    .accessibilityIdentifier("tracker.fitHeight")
+                    .accessibilityValue("\(Int(geo.size.height))")
+            }
+        }
     }
 }

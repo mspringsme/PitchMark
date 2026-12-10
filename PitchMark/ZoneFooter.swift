@@ -362,12 +362,19 @@ struct ZoneCountLine: View {
 
 struct ZoneBottomBar: View {
     let gameId: String
+    /// Batting and Spray on either side of the clock (BatterTools.swift).
+    var onBatting: (() -> Void)? = nil
+    var onSpray: (() -> Void)? = nil
 
     @State private var clock = GameClock(limitSeconds: GameClock.defaultLimitSeconds)
     @State private var showEditor = false
 
     var body: some View {
         HStack(spacing: 8) {
+            if let onBatting {
+                BatterToolButton(title: "Batting", systemImage: "figure.baseball",
+                                 identifier: "batterTools.stats", action: onBatting)
+            }
             Button { showEditor = true } label: {
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
                     let left = clock.remaining(at: timeline.date)
@@ -380,6 +387,7 @@ struct ZoneBottomBar: View {
                     .foregroundStyle((left ?? 1) < 5 * 60 && clock.isStarted ? Color.red : Color.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                    .fixedSize()
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(Color(.systemBackground)))
@@ -391,6 +399,10 @@ struct ZoneBottomBar: View {
             .popover(isPresented: $showEditor) {
                 GameClockEditor(clock: $clock)
                     .presentationCompactAdaptation(.popover)
+            }
+            if let onSpray {
+                BatterToolButton(title: "Spray", systemImage: "circle.dotted.and.circle",
+                                 identifier: "batterTools.spray", action: onSpray)
             }
 
         }

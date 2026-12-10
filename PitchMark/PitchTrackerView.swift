@@ -2726,6 +2726,23 @@ struct PitchTrackerView: View {
             TrackerSelectionMemory.update(gameId: gid) { $0.choosePitcher(pid, for: side) }
         }
         applySelectedPitcher(pitcher, byUser: true)
+        placePickedPitcherAtP(pitcher)
+    }
+
+    /// The coach picked a pitcher: if they're in this game's lineup for the
+    /// side that's pitching, they're at P in the positions too (2026-12-10),
+    /// through the same save as the lineup sheet (room + game).
+    private func placePickedPitcherAtP(_ pitcher: Pitcher) {
+        guard isGame, isOwnerForActiveGame || activeLiveId != nil, let pid = pitcher.id else { return }
+        let side = activeSide
+        let roster = side == .home ? homeRoster : awayRoster
+        guard let hitterId = roster.first(where: { $0.pitcherId == pid })?.hitterId else { return }
+        let teamCells = Set(jerseyCells.map(\.id).filter { rosterSide(ofCell: $0) == side })
+        let cellId = jerseyCells.first { teamCells.contains($0.id) && hitterIdByJerseyCellId[$0.id] == hitterId }?.id
+        let positions = LineupFieldPositions.decode(activeGameForBatterSetup?.fieldPositionByBatterId)
+        if let next = PitcherPositionRule.placingPitcher(cellId: cellId, positions: positions, teamCellIds: teamCells) {
+            saveFieldPositions(next)
+        }
     }
 
     /// The side whose roster a lineup cell's player is on.
@@ -3108,6 +3125,7 @@ struct PitchTrackerView: View {
     /// *not* in `games` yet, so an id lookup there would find nothing and
     /// clear both rosters instead of loading them.
     private func loadSideContext(for game: Game?) {
+        defer { DispatchQueue.main.async { self.loadSeasonBatting() } }
         if let awayTeamId = game?.awayTeamId, !awayTeamId.isEmpty {
             withOpponentAccess(awayTeamId: awayTeamId) {
                 self.loadAwayPitcherIds(awayTeamId: awayTeamId) {
@@ -7399,9 +7417,10 @@ struct PitchTrackerView: View {
             return practiceLayout(session)
         }
         // Nothing scrolls the whole screen any more (2026-12-08): the layout
-        // fits between the safe areas and ends above the tab bar.
+        // fits between the safe areas and ends above the tab bar - except on a
+        // phone too short for it, which scrolls (FitOrScroll, 2026-12-10).
         return AnyView(
-            mainStack
+            FitOrScroll(minHeight: TrackerLayout.minimumGameHeight) { mainStack }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 // A keyboard (a sheet's number pad, say) mustn't squeeze the
                 // fixed layout: it rebuilt the runner panel under the open
@@ -7540,6 +7559,83 @@ struct PitchTrackerView: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
+    /// Loads this season's other games' pitches for both teams, once per
+    /// game (BatterBadges). The open game's pitches come live.
+    private func loadSeasonBatting() {
+        guard let gid = selectedGameId, let game = games.first(where: { $0.id == gid }) else { return }
+        // Again when the games list grows: at launch it can still be
+        // loading, and the averages would miss the team's earlier games.
+        let key = "\(gid)|\(games.count)"
+        guard ui.seasonBattingGameId != key else { return }
+        ui.seasonBattingGameId = key
+        ui.seasonBattingEvents = [:]
+        ui.seasonBattingGames = []
+        guard !isDemoMode else { rebuildBatterBadges(); return }
+        let teamIds = [game.teamId, game.awayTeamId].compactMap { $0 }.filter { !$0.isEmpty }
+        var allGames: [Game] = []
+        let group = DispatchGroup()
+        var loaded: [String: [PitchEvent]] = [:]
+        for teamId in teamIds {
+            let seasonGames = BatterBadges.seasonGames(games, teamId: teamId, currentGame: game,
+                                                       countsInStats: { authManager.gameCountsInStats($0) })
+            allGames += seasonGames
+            group.enter()
+            FieldingEventsLoader.load(games: seasonGames, authManager: authManager) { events in
+                loaded[teamId] = events
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            guard self.ui.seasonBattingGameId == key else { return }
+            self.ui.seasonBattingEvents = loaded
+            self.ui.seasonBattingGames = allGames
+            self.rebuildBatterBadges()
+        }
+    }
+
+    /// Recomputes every batter button's badges (BatterBadges).
+    private func rebuildBatterBadges() {
+        guard isGame, let game = currentGame else { ui.batterBadges = [:]; return }
+        var badges: [UUID: BatterBadge] = [:]
+        for cell in jerseyCells {
+            let gameLine = HittingStatLine(events: BatterTools.gameEvents(gamePitchEvents, cellId: cell.id,
+                                                                          jersey: cell.jerseyNumber),
+                                           runnerEvents: [])
+            let side = rosterSide(ofCell: cell.id)
+            let teamId = side == .home ? game.teamId : (side == .away ? game.awayTeamId : nil)
+            var average = "NA"
+            if let teamId, !teamId.isEmpty {
+                let roster = side == .home ? homeRoster : awayRoster
+                average = BatterBadges.average(
+                    hitterId: hitterIdByJerseyCellId[cell.id], teamId: teamId,
+                    events: (ui.seasonBattingEvents[teamId] ?? []) + gamePitchEvents,
+                    games: ui.seasonBattingGames + [game],
+                    rosterHitterIds: Set(roster.compactMap(\.hitterId)))
+            }
+            badges[cell.id] = BatterBadge(average: average, game: BatterBadges.gameRecord(gameLine))
+        }
+        if badges != ui.batterBadges { ui.batterBadges = badges }
+    }
+
+    /// What the badges read: a change to a pitch, the lineup or its links.
+    private var batterBadgeInputs: Int {
+        var hasher = Hasher()
+        for event in gamePitchEvents {
+            hasher.combine(event.id); hasher.combine(event.outcome); hasher.combine(event.descriptor)
+            hasher.combine(event.opponentBatterId); hasher.combine(event.hitterId)
+        }
+        hasher.combine(jerseyCells.map(\.id))
+        hasher.combine(hitterIdByJerseyCellId.count)
+        hasher.combine(homeRoster.count); hasher.combine(awayRoster.count)
+        return hasher.finalize()
+    }
+
+    /// This game's batters for Batting / Spray (BatterTools.swift).
+    private func batterToolEntries() -> [BatterTools.Entry] {
+        BatterTools.entries(groups: lineupGroupsForDetail, hitterIdByCell: hitterIdByJerseyCellId,
+                            nameById: lineupBatterNamesById)
+    }
+
     /// The pitcher's recent pitches under the zone (ZoneFooter.swift).
     private func makeRecentPitchesStrip() -> AnyView? {
         guard isGame else { return nil }
@@ -7555,7 +7651,9 @@ struct PitchTrackerView: View {
     /// The game clock at the bottom of the zone column.
     private func makeZoneBottomBar() -> AnyView? {
         guard isGame, let gid = selectedGameId else { return nil }
-        return AnyView(ZoneBottomBar(gameId: gid))
+        return AnyView(ZoneBottomBar(gameId: gid,
+                                     onBatting: { ui.batterToolsMode = .stats },
+                                     onSpray: { ui.batterToolsMode = .spray }))
     }
 
     private var activeGameForBatterSetup: Game? {
@@ -8740,7 +8838,8 @@ struct PitchTrackerView: View {
                                         ballsBinding.wrappedValue = 0
                                         strikesBinding.wrappedValue = 0
                                     },
-                                    lastName: batterNames[cell.id].flatMap(TrackerLayout.batterLastName)
+                                    lastName: batterNames[cell.id].flatMap(TrackerLayout.batterLastName),
+                                    badge: ui.batterBadges[cell.id] ?? BatterBadge(average: "NA", game: "0-0")
                                 )
                                 .environmentObject(authManager)
                             }
@@ -11383,8 +11482,20 @@ struct PitchTrackerView: View {
             }
             // A Lightning (home, in the field) player in the game too, so
             // only-the-batting-team lists can be checked.
-            homeRoster = [TeamPlayer(id: "demo-tp-5", name: "Light 5", jerseyNumber: "5", pitcherId: nil, playerId: nil,
+            // `-UITestPitcherToP`: Light 5 pitches too, for picking a
+            // pitcher who's in the lineup.
+            let lightPitches = ProcessInfo.processInfo.arguments.contains("-UITestPitcherToP")
+            homeRoster = [TeamPlayer(id: "demo-tp-5", name: "Light 5", jerseyNumber: "5",
+                                     pitcherId: lightPitches ? "demo-p-5" : nil, playerId: nil,
                                      hitterId: "demo-h-5", positions: nil, createdByUid: Self.demoUserId, createdAt: Date())]
+            if lightPitches {
+                let light = Pitcher(id: "demo-p-5", name: "Light 5", templateId: nil, ownerUid: Self.demoUserId,
+                                    sharedWith: [], claimedByUid: nil, createdAt: Date())
+                pitchers.append(light)
+                // The picker lists only a signed-in account's pitchers, so
+                // the test picks through the picker's own path.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.choosePitcherForActiveSide(light) }
+            }
             ui.loadedRosterTeamIds.insert("demo-home")
             let five = JerseyCell(jerseyNumber: "5")
             jerseyCells.append(five)
@@ -12830,6 +12941,8 @@ struct PitchTrackerView: View {
                 }
                 selectedHitterId = nil
             }
+            .onChange(of: batterBadgeInputs) { _, _ in rebuildBatterBadges() }
+            .onChange(of: games.count) { _, _ in loadSeasonBatting() }
             .onChange(of: selectedBatterId) { _, newId in
                 selectedHitterId = newId.flatMap { hitterIdByJerseyCellId[$0] }
                 // A new batter: the batter-side button flashes (2026-12-09).
@@ -13414,6 +13527,14 @@ struct PitchTrackerView: View {
                 // The Guide, over the game (GuideViews.swift).
                 .modifier(GuidePresenter(isPresented: $ui.showGuide))
                 .modifier(GameFeedPresenter(isPresented: $ui.showGameFeed, clip: gameClipContext))
+                // Batting / Spray beside the clock (BatterTools.swift).
+                .modifier(BatterToolsPresenter(
+                    ui: ui,
+                    entries: { batterToolEntries() },
+                    gameEvents: { gamePitchEvents },
+                    games: games,
+                    currentGameId: selectedGameId
+                ))
                 // The fielding team's positions, from the runners card.
                 .modifier(FieldersPresenter(
                     isPresented: $ui.showFielders,
@@ -14659,6 +14780,8 @@ struct JerseyRow: View {
     let onSelectedBatterChanged: (JerseyCell) -> Void
     /// Shown under the number (2026-12-08, TrackerLayout.batterLastName).
     var lastName: String? = nil
+    /// Season average and this game's H-AB (BatterBadges, 2026-12-10).
+    var badge: BatterBadge? = nil
 
     @State private var showActionsSheet: Bool = false
     @State private var showDeleteConfirm: Bool = false
@@ -14669,7 +14792,8 @@ struct JerseyRow: View {
     var body: some View {
         let isSelected = selectedBatterId == cell.id
 
-        JerseyCellView(cell: cell, lastName: lastName, size: TrackerLayout.batterButtonSize)
+        JerseyCellView(cell: cell, lastName: lastName, size: TrackerLayout.batterButtonSize,
+                       topLeft: badge?.average, topRight: badge?.game)
             .modifier(JiggleEffect(isActive: isReordering))
             .background(isSelected ? Color.blue : Color.white)
             .overlay(

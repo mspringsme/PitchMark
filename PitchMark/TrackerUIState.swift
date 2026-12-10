@@ -81,6 +81,15 @@ final class TrackerUIState: ObservableObject {
     /// (`ScoreboardValues.inningBottom`). Here, not @State, to keep the
     /// tracker's struct small.
     @Published var inningBottom: Bool = false
+    /// Batting / Spray beside the clock: the batter list (BatterTools.swift).
+    @Published var batterToolsMode: BatterToolsMode? = nil
+    /// This season's other games' pitches per team id, for the batter
+    /// buttons' averages (BatterBadges), and the game they were loaded for.
+    var seasonBattingEvents: [String: [PitchEvent]] = [:]
+    var seasonBattingGames: [Game] = []
+    var seasonBattingGameId: String? = nil
+    /// The badges per lineup cell, rebuilt when the pitches change.
+    @Published var batterBadges: [UUID: BatterBadge] = [:]
     /// The game whose opponent pitchers have loaded (SidePitcherRestore).
     var awayPitchersLoadedGameId: String? = nil
     @Published var showCodeAssignmentSheet: Bool = false

@@ -1507,7 +1507,8 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
 There's more time between pitches than on them, so the zone is secondary.
 TrackerLayout.swift holds the new pieces (small top-level views - the
 tracker's own type is at the stack limit) and the width math (tested).
-- **Nothing scrolls the whole screen**, and nothing sits under the tab bar:
+- **Nothing scrolls the whole screen** (except a phone shorter than the
+  16e - see Batting / Spray below), and nothing sits under the tab bar:
   `trackerScrollOrPractice` is the fixed layout (practice keeps its own).
 - **Top row:** matchup (`TrackerMatchupTitle`, moved out of the zone card)
   + Key menu (or the assistant's mode menu).
@@ -1598,6 +1599,42 @@ tracker's own type is at the stack limit) and the width math (tested).
 - **A new batter flashes the selected batter-side button**
   (`BatterSideOverlay.flashCount`, `ui.batterFlashCount` from
   `selectedBatterId`).
+
+## Batter button badges (2026-12-10)
+
+- Each at-bat button (now 64 x 60) shows the batter's **average for their
+  team this season** top-left (".355", "1.000", "NA" with no at-bats or no
+  roster record) and **this game's H-AB** top-right ("1-1") -
+  `BatterBadges` (BatterTools.swift), drawn by `JerseyCellView(topLeft:
+  topRight:)`. **The season is the team** - every team is made with its
+  season and year, so all of the team's games count (minus games left out
+  of stats). A first try cut by calendar season and turned every average
+  to NA in December for a fall team. The team's other games load once
+  per game (`loadSeasonBatting`, from `loadSideContext`); the open game's
+  pitches come live. Badges rebuild when the pitches, lineup or links
+  change (`batterBadgeInputs` -> `rebuildBatterBadges`), never per render.
+- The button's texts carry its identifier (`atBat.N`) in UI tests.
+
+## Batting / Spray beside the clock (2026-12-10)
+
+- BatterTools.swift: **Batting** and **Spray** sit either side of the game
+  clock; each opens this game's batters (sheet-hosted List, team at bat
+  first, batting order - `BatterTools.entries`). Batting opens Player
+  Stats (`HitterStatsView`, This Game); Spray opens this game's spray
+  chart (`GameSprayChartSheet`, `BatterTools.gameEvents`: their lineup
+  spot, else jersey on older pitches). A bare number has Spray, not
+  Batting. The list closes before the next sheet opens (onDismiss).
+- **Player Stats is a table now** (`statLineTable`, was a tile grid) and
+  its **heat map has a Game picker** (`BatterTools.heatmapGames` /
+  `defaultHeatmapGame`: games with their pitches, newest first, starting
+  on the current game, else the most recent). It changes only the heat
+  map.
+- The side buttons drop their icons when the row is tight (16e).
+- **A phone too short for the game screen scrolls** (`FitOrScroll`,
+  `TrackerLayout.minimumGameHeight` = 714, the 16e's height - the
+  smallest that fits). 16e and up lay out exactly as before; an iPhone SE
+  scrolls to the bottom row (`tracker.scroll`, ShortPhoneUITests).
+  `TrackerLayoutUITests`' fit test skips phones that scroll.
 
 ## Opponent teams, quick lineup, pitcher memory (2026-12-09)
 
@@ -1886,6 +1923,13 @@ tracker's own type is at the stack limit) and the width math (tested).
   whoever was put at P, passes the side check, so a side switch brings
   them back instead of clearing them. Use `pitcherBelongs`, not bare
   `SideScope.pitcher`, in the tracker.
+- **Picking a pitcher puts them at P (2026-12-10)** - the other way
+  round (`PitcherPositionRule.placingPitcher`, `placePickedPitcherAtP`):
+  only the coach's own pick, only if they're in this game's lineup for
+  that team; the team's old P loses it; saved through
+  `saveFieldPositions` (room + game, not-batting kept). UI test flag
+  `-UITestPitcherToP` (the demo's picker lists only a signed-in account's
+  pitchers, so the test picks through `choosePitcherForActiveSide`).
 - **Putting a player at P installs them** (`PitcherPositionRule`,
   `installPitchersPlacedAtP` from `saveFieldPositions`): remembered as
   that side's pitcher, applied now if that side is pitching; a side
