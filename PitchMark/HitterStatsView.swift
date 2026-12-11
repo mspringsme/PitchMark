@@ -267,40 +267,34 @@ struct HitterStatsView: View {
     // MARK: The stat line as a table (2026-12-10, was a grid)
 
     private func statLineTable(_ line: HittingStatLine) -> some View {
-        let rows: [(String, String, Bool)] = [
-            ("AVG", HittingStatLine.formatRate(line.average), true),
-            ("OBP", HittingStatLine.formatRate(line.onBase), true),
-            ("SLG", HittingStatLine.formatRate(line.slugging), true),
-            ("PA", "\(line.plateAppearances)", false), ("AB", "\(line.atBats)", false),
-            ("R", "\(line.runs)", false), ("H", "\(line.hits)", false),
-            ("1B", "\(line.singles)", false), ("2B", "\(line.doubles)", false),
-            ("3B", "\(line.triples)", false), ("HR", "\(line.homeRuns)", false),
-            ("RBI", "\(line.runsBattedIn)", false), ("BB", "\(line.walks)", false),
-            ("HBP", "\(line.hitByPitch)", false), ("K", "\(line.strikeouts)", false),
-            ("ROE", "\(line.reachedOnError)", false), ("SB", "\(line.stolenBases)", false),
-            ("CS", "\(line.caughtStealing)", false), ("PO", "\(line.pickedOff)", false)
-        ]
+        // Value first, then the full name right after it (2026-12-10,
+        // user: the sheet has room - no abbreviations, no gap). The ids
+        // keep the short names for UI tests.
+        let rows = StatLineRows.rows(line)
         return VStack(alignment: .leading, spacing: 8) {
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    HStack {
-                        Text(row.0)
-                            .font(row.2 ? .body.weight(.semibold) : .body)
-                        Spacer()
-                        Text(row.1)
-                            .font(row.2 ? .body.weight(.bold) : .body)
+                    HStack(spacing: 10) {
+                        Text(row.value)
+                            .font(row.emphasized ? .body.weight(.bold) : .body)
                             .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .frame(width: 52, alignment: .trailing)
+                        Text(row.name)
+                            .font(row.emphasized ? .body.weight(.semibold) : .body)
+                        Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
                     .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("hitter.row.\(row.0)")
+                    .accessibilityIdentifier("hitter.row.\(row.id)")
                     if index < rows.count - 1 { Divider().padding(.leading, 12) }
                 }
             }
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.secondarySystemBackground)))
             if line.unspecifiedHits > 0 {
-                Text("SLG needs every hit marked 1B, 2B, 3B or HR - \(line.unspecifiedHits) \(line.unspecifiedHits == 1 ? "was" : "were") saved as just \"Hit\".")
+                Text("Slugging Percentage needs every hit marked 1B, 2B, 3B or HR - \(line.unspecifiedHits) \(line.unspecifiedHits == 1 ? "was" : "were") saved as just \"Hit\".")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -335,7 +329,7 @@ struct HitterStatsView: View {
                 }
             }
             if line.unspecifiedHits > 0 {
-                Text("SLG needs every hit marked 1B, 2B, 3B or HR - \(line.unspecifiedHits) \(line.unspecifiedHits == 1 ? "was" : "were") saved as just \"Hit\".")
+                Text("Slugging Percentage needs every hit marked 1B, 2B, 3B or HR - \(line.unspecifiedHits) \(line.unspecifiedHits == 1 ? "was" : "were") saved as just \"Hit\".")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -490,5 +484,46 @@ struct TeamFilterChips: View {
         if let id = game.teamId, teamIds.contains(id) { return true }
         if let id = game.awayTeamId, teamIds.contains(id) { return true }
         return false
+    }
+}
+
+/// The Player Stats table's rows: the value and the stat's full name
+/// (2026-12-10). `id` is the short name (UI tests' identifiers).
+enum StatLineRows {
+    struct Row: Equatable {
+        let id: String
+        let value: String
+        let name: String
+        let emphasized: Bool
+    }
+
+    static func rows(_ line: HittingStatLine) -> [Row] {
+        func rate(_ id: String, _ value: Double?, _ name: String) -> Row {
+            Row(id: id, value: HittingStatLine.formatRate(value), name: name, emphasized: true)
+        }
+        func count(_ id: String, _ n: Int, _ one: String, _ many: String) -> Row {
+            Row(id: id, value: "\(n)", name: n == 1 ? one : many, emphasized: false)
+        }
+        return [
+            rate("AVG", line.average, "Batting Average"),
+            rate("OBP", line.onBase, "On-Base Percentage"),
+            rate("SLG", line.slugging, "Slugging Percentage"),
+            count("PA", line.plateAppearances, "Plate Appearance", "Plate Appearances"),
+            count("AB", line.atBats, "At Bat", "At Bats"),
+            count("R", line.runs, "Run", "Runs"),
+            count("H", line.hits, "Hit", "Hits"),
+            count("1B", line.singles, "Single", "Singles"),
+            count("2B", line.doubles, "Double", "Doubles"),
+            count("3B", line.triples, "Triple", "Triples"),
+            count("HR", line.homeRuns, "Home Run", "Home Runs"),
+            count("RBI", line.runsBattedIn, "Run Batted In", "Runs Batted In"),
+            count("BB", line.walks, "Walk", "Walks"),
+            count("HBP", line.hitByPitch, "Hit by Pitch", "Hit by Pitch"),
+            count("K", line.strikeouts, "Strikeout", "Strikeouts"),
+            count("ROE", line.reachedOnError, "Reached on Error", "Reached on Error"),
+            count("SB", line.stolenBases, "Stolen Base", "Stolen Bases"),
+            count("CS", line.caughtStealing, "Caught Stealing", "Caught Stealing"),
+            count("PO", line.pickedOff, "Picked Off", "Picked Off")
+        ]
     }
 }

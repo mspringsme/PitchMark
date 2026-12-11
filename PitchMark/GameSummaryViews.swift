@@ -49,9 +49,12 @@ struct GameSummaryLoader: View {
     var body: some View {
         Group {
             if loaded {
+                // The inning-by-inning recap is for games you tracked -
+                // never a joined team's view of the coach's game (`source`).
                 GameSummarySection(summary: GameSummaryRules.summary(input), allPitches: pitches,
                                    ourTeamName: input.ourTeamName, opponentName: input.opponentName,
-                                   clips: clips)
+                                   clips: clips,
+                                   recap: source == nil ? GameRecapRules.recap(input) : nil)
             } else {
                 Section("Summary") { ProgressView() }
             }
@@ -116,12 +119,17 @@ struct GameSummarySection: View {
     let ourTeamName: String
     let opponentName: String
     var clips: [Moment] = []
+    /// The coach's inning-by-inning recap (GameRecap.swift), when shown.
+    var recap: GameRecap? = nil
     @Environment(\.openGameClip) private var openClip
 
     var body: some View {
         if summary.hasPlay {
             Section("Line Score") {
                 LineScoreView(innings: summary.innings, ourTeamName: ourTeamName, opponentName: opponentName)
+            }
+            if let recap, !recap.halves.isEmpty {
+                GameRecapSections(recap: recap, ourTeamName: ourTeamName, opponentName: opponentName)
             }
             // Key plays and clips together, in the order they happened
             // (2026-12-04); a clip tied to a play is on that play's row.
@@ -360,5 +368,67 @@ struct ClipTimelineRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("summary.yourClip")
+    }
+}
+
+/// Inning by inning (GameRecap.swift): a section per inning, each half
+/// with its at-bats and its one-line ending.
+struct GameRecapSections: View {
+    let recap: GameRecap
+    let ourTeamName: String
+    let opponentName: String
+
+    var body: some View {
+        ForEach(recap.innings, id: \.number) { inning in
+            Section {
+                ForEach(inning.halves) { half in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(half.weBatted ? "Offense · \(ourTeamName) batting" : "Defense · \(opponentName) batting")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .textCase(.uppercase)
+                        ForEach(half.lines) { line in
+                            row(line)
+                        }
+                        Text(half.summary)
+                            .font(.subheadline.italic())
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("recap.halfSummary")
+                    }
+                    .padding(.vertical, 2)
+                }
+            } header: {
+                Text("Inning \(inning.number)")
+                    .accessibilityIdentifier("recap.inning.\(inning.number)")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ line: GameRecap.Line) -> some View {
+        if line.isPitcherLine {
+            Label("\(line.who) pitching", systemImage: "baseball")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(line.who)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .frame(minWidth: 56, alignment: .leading)
+                if line.isMine {
+                    Image(systemName: "heart.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.pink)
+                        .accessibilityLabel("My Kid")
+                }
+                (Text(line.lead) + Text(line.bold).bold() + Text(line.trail))
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("recap.line")
+        }
     }
 }

@@ -108,37 +108,24 @@ enum GameSummaryRules {
     // MARK: Building
 
     static func summary(_ input: GameSummaryInput) -> GameSummary {
-        let pitches = input.pitches.sorted { $0.timestamp == $1.timestamp ? $0.identity < $1.identity : $0.timestamp < $1.timestamp }
+        let pitches = sortedPitches(input.pitches)
         guard !pitches.isEmpty else { return GameSummary() }
+        let halves = self.halves(pitches, input)
+        let thirdOutPitch = Set(halves.filter(\.endsHalf).map(\.pitchId))
 
-        // Halves: a new one when the batting side changes or after 3 outs.
-        var halves: [(index: Int, weBat: Bool)] = []
-        var half = 0, outsInHalf = 0
-        var previous: Bool? = nil
-        var thirdOutPitch: Set<String> = []
-        for pitch in pitches {
-            let weBat = weBatted(pitch, input)
-            if let prev = previous, prev != weBat || outsInHalf >= 3 {
-                half += 1
-                outsInHalf = 0
-            }
-            halves.append((half, weBat))
-            let before = outsInHalf
-            outsInHalf += GameFeedRules.outsMade(by: pitch)
-            if before < 3, outsInHalf >= 3 { thirdOutPitch.insert(pitch.identity) }
-            previous = weBat
-        }
-        let bothSides = Set(halves.map(\.weBat)).count == 2
-        func inning(ofHalf h: Int) -> Int { bothSides ? h / 2 + 1 : h + 1 }
-
-        // Line score.
+        // Line score (runs scored between pitches - a steal of home -
+        // count for the half they happened in, 2026-12-10).
         var byInning: [Int: GameSummary.Inning] = [:]
-        for (pitch, place) in zip(pitches, halves) {
-            let n = inning(ofHalf: place.index)
+        func addRuns(_ runs: Int, inning n: Int, weBat: Bool) {
             var row = byInning[n] ?? GameSummary.Inning(number: n)
-            let runs = pitch.play?.runs ?? 0
-            if place.weBat { row.us = (row.us ?? 0) + runs } else { row.them = (row.them ?? 0) + runs }
+            if weBat { row.us = (row.us ?? 0) + runs } else { row.them = (row.them ?? 0) + runs }
             byInning[n] = row
+        }
+        for (pitch, place) in zip(pitches, halves) {
+            addRuns(pitch.play?.runs ?? 0, inning: place.inning, weBat: place.weBat)
+        }
+        for (runner, place) in runnerPlaces(input.runners, pitches: pitches, halves: halves) {
+            addRuns(BaseRunnerRules.apply(runner).runs, inning: place.inning, weBat: place.weBat)
         }
         let innings = byInning.keys.sorted().compactMap { byInning[$0] }
 
@@ -146,7 +133,7 @@ enum GameSummaryRules {
         var plays: [GameSummary.KeyPlay] = []
         for (pitch, place) in zip(pitches, halves) {
             guard let kind = kind(of: pitch, endsHalf: thirdOutPitch.contains(pitch.identity)) else { continue }
-            let n = inning(ofHalf: place.index)
+            let n = place.inning
             plays.append(GameSummary.KeyPlay(
                 id: pitch.identity, inning: n, weBatted: place.weBat, kind: kind,
                 sentence: sentence(for: kind, pitch: pitch, inning: n, weBatted: place.weBat, input: input),
@@ -201,6 +188,59 @@ enum GameSummaryRules {
         }
 
         return GameSummary(innings: innings, keyPlays: plays, hitters: hitters, pitchers: pitcherLines, topFielder: fielder)
+    }
+
+    // MARK: Halves (shared with the recap, GameRecap.swift)
+
+    /// Where a pitch falls: its half (0, 1, 2 ...), inning and batting
+    /// side, and whether it made the half's third out.
+    struct HalfPlace: Equatable {
+        var pitchId: String
+        var index: Int
+        var inning: Int
+        var weBat: Bool
+        var endsHalf: Bool
+    }
+
+    static func sortedPitches(_ pitches: [PitchEvent]) -> [PitchEvent] {
+        pitches.sorted { $0.timestamp == $1.timestamp ? $0.identity < $1.identity : $0.timestamp < $1.timestamp }
+    }
+
+    /// The halves, for pitches already in time order: a new one when the
+    /// batting side changes or after 3 outs. With only one side tracked,
+    /// each half is an inning.
+    static func halves(_ pitches: [PitchEvent], _ input: GameSummaryInput) -> [HalfPlace] {
+        var places: [HalfPlace] = []
+        var half = 0, outsInHalf = 0
+        var previous: Bool? = nil
+        for pitch in pitches {
+            let weBat = weBatted(pitch, input)
+            if let prev = previous, prev != weBat || outsInHalf >= 3 {
+                half += 1
+                outsInHalf = 0
+            }
+            let before = outsInHalf
+            outsInHalf += GameFeedRules.outsMade(by: pitch)
+            places.append(HalfPlace(pitchId: pitch.identity, index: half, inning: 0, weBat: weBat,
+                                    endsHalf: before < 3 && outsInHalf >= 3))
+            previous = weBat
+        }
+        let bothSides = Set(places.map(\.weBat)).count == 2
+        for i in places.indices {
+            places[i].inning = bothSides ? places[i].index / 2 + 1 : places[i].index + 1
+        }
+        return places
+    }
+
+    /// Each base-running play between pitches, in the half of the latest
+    /// pitch before it (else the first pitch's half).
+    static func runnerPlaces(_ runners: [RunnerEvent], pitches: [PitchEvent],
+                             halves: [HalfPlace]) -> [(RunnerEvent, HalfPlace)] {
+        guard let first = halves.first else { return [] }
+        return runners.sorted { $0.timestamp < $1.timestamp }.map { runner in
+            let i = pitches.lastIndex { $0.timestamp <= runner.timestamp }
+            return (runner, i.map { halves[$0] } ?? first)
+        }
     }
 
     /// Which side batted on a pitch: the fielding team when it's saved,

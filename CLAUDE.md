@@ -1634,6 +1634,9 @@ tracker's own type is at the stack limit) and the width math (tested).
   chart (`GameSprayChartSheet`, `BatterTools.gameEvents`: their lineup
   spot, else jersey on older pitches). A bare number has Spray, not
   Batting. The list closes before the next sheet opens (onDismiss).
+- **Player Stats rows read value then full name** (2026-12-10,
+  `StatLineRows`: ".334  Batting Average", no abbreviations, no gap);
+  identifiers keep the short names (`hitter.row.AVG`).
 - **Player Stats is a table now** (`statLineTable`, was a tile grid) and
   its **heat map has a Game picker** (`BatterTools.heatmapGames` /
   `defaultHeatmapGame`: games with their pitches, newest first, starting
@@ -2051,6 +2054,18 @@ tracker's own type is at the stack limit) and the width math (tested).
   Next: the user supplies phrases through a Q&A to widen the wordings.
 - Replay on a key play uses `CardReplayPresenter`, applied at the card's
   root - a sheet from inside a List section didn't open.
+- **Inning by Inning (2026-12-10, GameRecap.swift):** under the line
+  score on a game you tracked (never `GameSummaryLoader(source:)`, the
+  joined view of the coach's game): every at-bat as "who - result
+  **reason** trail" (Strikeout **Looking**, Out **Ground out** 6-3,
+  **Double** · 1 RBI), base-running plays between pitches, our pitcher on
+  defense, and each half's last line (runs · hits · errors · left on).
+  The play's credit wins over the count except on a strikeout (a
+  reached-on-error pitch can look like strike three). Left on base needs
+  saved bases - older pitches leave it out. Halves come from
+  `GameSummaryRules.halves`, shared with the line score, which now also
+  counts runs scored between pitches (a steal of home). Results only;
+  `GameRecapTests` R6 fails on a call/code/key leak.
 - **Phrases (2026-12-04):** 12 wordings per kind (84), user review list in
   `docs/GAME_SUMMARY_PHRASES.md` - keep it in step with the templates; a
   test checks every placeholder.
