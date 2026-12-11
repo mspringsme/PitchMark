@@ -569,6 +569,10 @@ struct SettingsView: View {
     @State private var joinedTeamEntries: [(team: Team, membership: TeamMembership)] = []
     /// Their rosters, for the Players list (view only).
     @State private var joinedRosterEntries: [PlayerRosterEntry] = []
+    /// The games the coaches of joined teams tracked (Home's Games list,
+    /// 2026-12-10) and which load is current.
+    @State private var joinedCoachGames: [HomeGameList.CoachGame] = []
+    @State private var joinedCoachGamesLoad = 0
     /// Teams this account asked to join, waiting for the coach.
     @State private var waitingJoinRequests: [TeamJoinRequest] = []
     @ObservedObject private var joinRequestBadges = JoinRequestBadges.shared
@@ -1070,6 +1074,17 @@ struct SettingsView: View {
             ) {
                 upcomingItem = item
             }
+        case .coach(let game, _):
+            return gameRow(
+                opponent: matchupTitle(for: game),
+                dateText: quickLaunchDateCaption(for: game),
+                isLive: false,
+                detail: item.detail,
+                final: HomeGameList.shownFinal(item),
+                rowId: "home.games.coach"
+            ) {
+                upcomingItem = item
+            }
         case .event(let event):
             let team = homeSchedule.teamName(event.teamId)
             return gameRow(
@@ -1128,7 +1143,7 @@ struct SettingsView: View {
                                      countsInRecord: homeSchedule.teamGames.first { $0.id == entry.id }?.countsInRecord,
                                      footnote: "On \(teamName)'s schedule, so families see it.",
                                      hadFinal: entry.officialFinal != nil, gameId: nil, officialEntry: entry)
-        case .event:
+        case .event, .coach:
             return nil
         }
     }
@@ -1197,6 +1212,8 @@ struct SettingsView: View {
     private func upcomingCard(for item: HomeGameList.Item) -> AnyView {
         if HomeGameList.opensSummary(item, now: Date()) { return pastGameCard(for: item) }
         switch item {
+        case .coach(let game, let team):
+            return coachGameCard(game: game, team: team)
         case .tracked(let game, let entry):
             return AnyView(UpcomingGameCard(
                 title: matchupTitle(for: game), date: game.date, kindOrTourney: item.detail,
@@ -1270,7 +1287,24 @@ struct SettingsView: View {
             ))
         case .event:
             return AnyView(EmptyView())
+        case .coach(let game, let team):
+            return coachGameCard(game: game, team: team)
         }
+    }
+
+    /// A joined team's coach's game, as the team page opens it: score,
+    /// summary and pitch cards, view only.
+    private func coachGameCard(game: Game, team: Team) -> AnyView {
+        var names: [String: String] = [:]
+        for entry in joinedRosterEntries where entry.team.id == team.id {
+            if let id = entry.teamPlayer.pitcherId { names[id] = entry.teamPlayer.name }
+        }
+        let source = TeamGamesSource(ownerUid: team.createdByUid,
+                                     demoEvents: JoinedTeamDemo.isOn ? JoinedTeamDemo.source.demoEvents : nil)
+        return AnyView(NavigationStack {
+            JoinedGameView(team: team, game: game, source: source, pitcherNames: names)
+        }
+        .environmentObject(authManager))
     }
 
     private func tourneyOpener(_ entry: TeamSchedule.Entry?) -> (() -> Void)? {
@@ -1391,6 +1425,7 @@ struct SettingsView: View {
         if JoinedTeamDemo.isOn {
             joinedTeamEntries = [(JoinedTeamDemo.team, JoinedTeamDemo.membership)]
             joinedRosterEntries = JoinedTeamDemo.players.map { PlayerRosterEntry(teamPlayer: $0, team: JoinedTeamDemo.team) }
+            joinedCoachGames = JoinedTeamDemo.games.map { HomeGameList.CoachGame(team: JoinedTeamDemo.team, game: $0) }
         }
         var slam = Tourney()
         slam.name = "Summer Slam"
@@ -1480,11 +1515,34 @@ struct SettingsView: View {
             } else {
                 authManager.loadPlayerRosterEntries(for: joinedTeams) { joinedRosterEntries = $0 }
             }
+            loadJoinedCoachGames(joinedTeams)
             homeSchedule.startTeams(entries.compactMap { entry in
                 guard let id = entry.team.id else { return nil }
                 return .init(id: id, name: entry.team.nameWithClass,
                              canEdit: TeamAccessRules.schedules(team: entry.team, membership: entry.membership, uid: uid))
             })
+        }
+    }
+
+    /// The coaches' tracked games for the teams this user joined (rules:
+    /// JOINED TEAM VIEW), for Home's Games list. A newer load wins.
+    private func loadJoinedCoachGames(_ teams: [Team]) {
+        joinedCoachGamesLoad += 1
+        let load = joinedCoachGamesLoad
+        let teams = teams.filter { $0.id != nil && !$0.createdByUid.isEmpty }
+        guard !teams.isEmpty else { joinedCoachGames = []; return }
+        var loaded: [HomeGameList.CoachGame] = []
+        let group = DispatchGroup()
+        for team in teams {
+            group.enter()
+            authManager.loadJoinedTeamGames(ownerUid: team.createdByUid, teamId: team.id ?? "") { games in
+                loaded += games.map { HomeGameList.CoachGame(team: team, game: $0) }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            guard load == joinedCoachGamesLoad else { return }
+            joinedCoachGames = loaded
         }
     }
 
@@ -1519,6 +1577,8 @@ struct SettingsView: View {
         onAddFinal: (() -> Void)? = nil,
         /// A schedule entry's ⋯ (2026-12-01), for whoever can edit it.
         entryMenu: AnyView? = nil,
+        /// UI tests' handle on the row.
+        rowId: String = "home.games.row",
         action: @escaping () -> Void
     ) -> AnyView {
         AnyView(HStack(spacing: 6) {
@@ -1589,6 +1649,7 @@ struct SettingsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier(rowId)
 
             if let menuGame {
                 Menu {
@@ -2042,6 +2103,8 @@ struct SettingsView: View {
             return entry.title
         case .event(let event):
             return [event.displayTitle, homeSchedule.teamName(event.teamId)].compactMap { $0 }.joined(separator: " · ")
+        case .coach(let game, _):
+            return matchupTitle(for: game)
         }
     }
 
@@ -3216,7 +3279,8 @@ struct SettingsView: View {
                     // Tracked and scheduled games together - upcoming first,
                     // then past (HomeGameList, 2026-11-24).
                     let listed = HomeGameList.items(tracked: activeGames, scheduled: homeSchedule.allScheduled,
-                                                    events: homeSchedule.teamEvents, now: Date())
+                                                    events: homeSchedule.teamEvents, coachGames: joinedCoachGames,
+                                                    now: Date())
                     ForEach(listed.upcoming + listed.past) { item in
                         homeGameRow(item)
                     }
@@ -3232,7 +3296,8 @@ struct SettingsView: View {
                             launchPractice(session)
                         })
 
-                    if joinedLiveSessions.isEmpty, activeGames.isEmpty, homeSchedule.allScheduled.isEmpty, !showInlineNewGame {
+                    if joinedLiveSessions.isEmpty, activeGames.isEmpty, homeSchedule.allScheduled.isEmpty,
+                       joinedCoachGames.isEmpty, !showInlineNewGame {
                         Text("No games yet. Tap + to create one.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)

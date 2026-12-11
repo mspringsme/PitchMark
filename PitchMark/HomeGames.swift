@@ -33,12 +33,16 @@ enum HomeGameList {
         case scheduled(TeamSchedule.Entry)
         /// A practice or other team event (TeamEvent.swift) - never tracked.
         case event(TeamEvent)
+        /// A game the coach of a team you joined tracked (2026-12-10) -
+        /// view only, opens its pitch cards (`JoinedGameView`).
+        case coach(Game, team: Team)
 
         var id: String {
             switch self {
             case .tracked(let game, _): return "g-" + (game.id ?? "")
             case .scheduled(let entry): return "s-" + entry.id
             case .event(let event): return "e-" + event.id
+            case .coach(let game, _): return "c-" + (game.id ?? "")
             }
         }
 
@@ -47,6 +51,7 @@ enum HomeGameList {
             case .tracked(let game, _): return game.date
             case .scheduled(let entry): return entry.time
             case .event(let event): return event.start
+            case .coach(let game, _): return game.date
             }
         }
 
@@ -55,6 +60,7 @@ enum HomeGameList {
             case .tracked(_, let entry): return entry?.canceled ?? false
             case .scheduled(let entry): return entry.canceled
             case .event(let event): return event.canceled
+            case .coach: return false
             }
         }
 
@@ -80,6 +86,9 @@ enum HomeGameList {
                 // "Practice" under a titled event; an untitled one is
                 // already called that.
                 return event.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : event.kind.title
+            case .coach(let game, _):
+                if let kind = game.kind, kind != .game { return kind.title }
+                return nil
             }
         }
 
@@ -89,7 +98,8 @@ enum HomeGameList {
     /// Tracked and scheduled games together, a tracked one once (it
     /// replaces the entry it was tracked from): upcoming (from the start
     /// of today) soonest first, then past most recent first.
-    static func items(tracked: [Game], scheduled: [TeamSchedule.Entry], events: [TeamEvent] = [], now: Date,
+    static func items(tracked: [Game], scheduled: [TeamSchedule.Entry], events: [TeamEvent] = [],
+                      coachGames: [CoachGame] = [], now: Date,
                       calendar: Calendar = .current) -> (upcoming: [Item], past: [Item]) {
         let entriesById = Dictionary(scheduled.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let trackedItems = tracked.map { game in
@@ -98,11 +108,36 @@ enum HomeGameList {
         let scheduledItems = TeamSchedule.calendarEntries(scheduled, trackedGames: tracked).map(Item.scheduled)
         var seenEvents = Set<String>()
         let eventItems = events.filter { seenEvents.insert($0.id).inserted }.map(Item.event)
-        let all = trackedItems + scheduledItems + eventItems
+        let coachItems = coachOnly(coachGames, tracked: tracked, scheduled: scheduled).map { Item.coach($0.game, team: $0.team) }
+        let all = trackedItems + scheduledItems + eventItems + coachItems
         let today = calendar.startOfDay(for: now)
         let upcoming = all.filter { $0.date >= today }.sorted { $0.date < $1.date }
         let past = all.filter { $0.date < today }.sorted { $0.date > $1.date }
         return (upcoming, past)
+    }
+
+    /// A game the coach of a team you joined tracked, with that team.
+    struct CoachGame {
+        let team: Team
+        let game: Game
+    }
+
+    /// The coach's games that aren't already on the list (2026-12-10, a
+    /// family's Home missed the coach's W 14-5): each once (a game can be
+    /// on two joined teams), never archived, and never one whose schedule
+    /// entry is listed or that this user tracked too (same
+    /// `scheduledGameId` - never matched by date). The entry or your own
+    /// game is the row then.
+    static func coachOnly(_ coach: [CoachGame], tracked: [Game], scheduled: [TeamSchedule.Entry]) -> [CoachGame] {
+        let trackedIds = Set(tracked.compactMap(\.id))
+        let covered = Set(tracked.compactMap(\.scheduledGameId) + scheduled.map(\.id))
+        var seen = Set<String>()
+        return coach.filter { item in
+            guard let id = item.game.id, !id.isEmpty, !trackedIds.contains(id),
+                  item.game.archivedAt == nil, seen.insert(id).inserted else { return false }
+            if let entry = item.game.scheduledGameId, !entry.isEmpty, covered.contains(entry) { return false }
+            return true
+        }
     }
 
     /// Whether a tap opens a card instead of the tracker: every scheduled
@@ -111,7 +146,7 @@ enum HomeGameList {
     /// 2026-12-01). Today's unfinished game still opens the tracker.
     static func opensCard(_ item: Item, now: Date, calendar: Calendar = .current) -> Bool {
         switch item {
-        case .scheduled, .event: return true
+        case .scheduled, .event, .coach: return true
         case .tracked(let game, _):
             return game.date > now || opensSummary(item, now: now, calendar: calendar)
         }
@@ -120,7 +155,7 @@ enum HomeGameList {
     /// Whether a tap opens the past game's summary (PastGameCard).
     static func opensSummary(_ item: Item, now: Date, calendar: Calendar = .current) -> Bool {
         switch item {
-        case .event: return false
+        case .event, .coach: return false
         case .scheduled(let entry): return entry.time < now || entry.officialFinal != nil
         case .tracked(let game, _):
             return game.finalScore != nil || game.date < calendar.startOfDay(for: now)
@@ -134,6 +169,7 @@ enum HomeGameList {
         case .tracked(let game, let entry): return GameRecordRules.shown(own: game.finalScore, official: entry?.officialFinal)
         case .scheduled(let entry): return entry.officialFinal
         case .event: return nil
+        case .coach(let game, _): return game.finalScore
         }
     }
 }

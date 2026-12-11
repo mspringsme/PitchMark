@@ -1360,6 +1360,16 @@ Checkout; the server twins are `functions/src/seasonBook.ts` and
   Read only. Rules tests: `rules-tests/tests/joinedTeam.test.mjs`.
   Rules DEPLOYED 2026-12-02 (R10-R11 needed no rules change).
 - A member never runs the roster backfill (`ensureTeamPlayerHasPitcherAndHitter`).
+- **The coach's tracked games are on the member's Home Games list too
+  (2026-12-10)** - before, only the team page had them, so a coach game
+  with no schedule entry (W 14-5 vs. Hawks) never reached Home. Rows are
+  `HomeGameList.Item.coach`, loaded by `loadJoinedCoachGames`
+  (SettingsView) and filtered by `HomeGameList.coachOnly`: once each, no
+  archived, and none whose `scheduledGameId` is already a listed entry or
+  a game this user tracked (the entry / your own game is the row then -
+  never matched by date). A tap opens `JoinedGameView`; no Add final, no
+  Start Tracking. Not on the Next tile. Tests: HomeCoachGamesTests C1-C5,
+  HomeCoachGamesUITests C6.
 - **A parent's own games blend in, on their phone only (2026-12-02,
   user's choice C)** - TeamStatsBlend.swift. In a game both tracked
   (paired by `scheduledGameId`, never by date) the child's batting,
